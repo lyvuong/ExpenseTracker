@@ -87,10 +87,15 @@ ExpenseTracker supports 3 primary expense domains with dedicated category taxono
 
 ## 🏷️ Category Taxonomies & Subcategories
 
+> ⚠️ **Shared taxonomy with Statements Vault.** This taxonomy is intentionally kept in sync with the
+> [Statements](https://github.com/lyvuong/Statements) app (`src/utils/categoryTaxonomy.ts`). Both apps bundle their own copy at build time,
+> so **whenever you change a category or subcategory (or its tax guidance), update both repos and deploy BOTH apps.**
+> Known differences and the plan to merge them are in [`docs/TAXONOMY_SUPERSET.md`](docs/TAXONOMY_SUPERSET.md).
+
 ### ✈️ Travel Taxonomy
 | Category | Subcategories |
 | :--- | :--- |
-| **Transportation** | Flights · Trains & Buses · Rental Car · Rideshare & Taxi · Public Transit · Ferries · Cruise · Parking |
+| **Transportation** | Flights · Trains & Buses · Rental Car · Rideshare & Taxi · Public Transit · Ferries · Cruise · Parking · Refueling |
 | **Lodging** | Hotel/Resort · Vacation Rental · Resort Fees |
 | **Food & Dining** | Restaurants · Cafes & Coffee · Room Service · Groceries While Traveling · Snacks |
 | **Activities & Entertainment** | Tours & Excursions · Attraction Tickets · Events & Shows |
@@ -243,6 +248,8 @@ Visit [`http://localhost:3000`](http://localhost:3000) or [`http://localhost:300
 npm run build
 npx wrangler deploy
 ```
+
+> **Taxonomy changes:** the category taxonomy is shared with Statements Vault. After changing it, deploy **both** apps.
 
 ---
 
