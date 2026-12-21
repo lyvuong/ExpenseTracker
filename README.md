@@ -199,6 +199,10 @@ interface Transaction {
 }
 ```
 
+> ⚠️ **Accounts are shared with Statements Vault.** `households/{code}/accounts` is owned and written by the
+> [Statements](https://github.com/lyvuong/Statements) app; ExpenseTracker only reads it. Adding or removing accounts needs no deploy, but any change to the
+> account document shape or path must be made in both repos and **both apps deployed**. See [`docs/SHARED_ACCOUNTS_CONTRACT.md`](docs/SHARED_ACCOUNTS_CONTRACT.md).
+
 ---
 
 ## 🛠️ Tech Stack
