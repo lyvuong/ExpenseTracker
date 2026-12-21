@@ -545,6 +545,11 @@ export const SUBCATEGORY_TAX_GUIDANCE: Record<string, TaxGuidance> = {
     scheduleOrForm: 'Schedule C Line 24a',
     deductibleStatus: 'deductible'
   },
+  'Refueling': {
+    purpose: '100% deductible fuel or EV charging for a rental car or personal vehicle used on business travel (actual expense method) on Schedule C.',
+    scheduleOrForm: 'Schedule C Line 24a',
+    deductibleStatus: 'deductible'
+  },
   'Hotel/Resort': {
     purpose: '100% deductible on Schedule C for overnight business travel away from tax home.',
     scheduleOrForm: 'Schedule C Line 24a',

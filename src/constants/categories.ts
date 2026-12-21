@@ -120,7 +120,7 @@ export const TRAVEL_CATEGORIES: CategoryMeta[] = [
     icon: Bus,
     color: '#6366f1',
     hint: 'Flights, trains, rental cars, transit',
-    subcategories: ['Flights', 'Trains & Buses', 'Rental Car', 'Rideshare & Taxi', 'Public Transit', 'Ferries', 'Cruise', 'Parking']
+    subcategories: ['Flights', 'Trains & Buses', 'Rental Car', 'Rideshare & Taxi', 'Public Transit', 'Ferries', 'Cruise', 'Parking', 'Refueling']
   },
   {
     id: 'Lodging',
