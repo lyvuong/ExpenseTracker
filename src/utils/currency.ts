@@ -62,7 +62,7 @@ export const convertToUSD = async (
 
   try {
     const res = await fetch(
-      `https://api.frankfurter.app/${dateSegment}?amount=${amount}&from=${currency}&to=USD`
+      `https://api.frankfurter.dev/v1/${dateSegment}?amount=${amount}&from=${currency}&to=USD`
     );
     if (res.ok) {
       const data = await res.json();
