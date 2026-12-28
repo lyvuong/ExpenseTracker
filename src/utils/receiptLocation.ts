@@ -6,7 +6,7 @@ import type { Trip } from '../types';
 const HOME_ZIP_PREFIXES = ['201', '220', '221', '222', '223'];
 const HOME_STATE = 'VA';
 
-const STATES = new Set(
+export const STATES = new Set(
   ('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA PR RI SC SD TN TX UT VT VA WA WV WI WY').split(' ')
 );
 

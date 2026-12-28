@@ -1,6 +1,6 @@
 // The store's address and phone number as printed on a receipt, and finding a
 // merchant already in the ledger by them.
-import { receiptLocation } from './receiptLocation';
+import { receiptLocation, STATES } from './receiptLocation';
 
 const PHONE = /(?<![\d-])\(?(\d{3})\)?[-.\s]\s?(\d{3})[-.\s](\d{4})(?![\d-])/;
 
@@ -15,13 +15,29 @@ export const findPhone = (text: string): string | undefined => {
   return match ? `${match[1]}-${match[2]}-${match[3]}` : undefined;
 };
 
+// "Annandale, VA" with no ZIP, allowing for specks read around the state.
+const CITY_STATE = /^[^,\d]*[A-Za-z]{3}[^,\d]*,[^A-Za-z0-9]*([A-Za-z]{2})[^A-Za-z0-9]*$/;
+
+/** Where in the lines the city is printed, or -1. */
+export const cityLineIndex = (lines: string[]): number =>
+  lines.findIndex((line, i) => {
+    if (i >= 10 && i < lines.length - 6) return false;
+    if (receiptLocation(line)) return true;
+    const state = line.match(CITY_STATE)?.[1];
+    if (!state || !STATES.has(state.toUpperCase())) return false;
+    // A state read in small letters counts only under a street line.
+    return state === state.toUpperCase() || (i > 0 && isStreetLine(lines[i - 1]));
+  });
+
 /** The city line, with the street line above it when there is one. */
 export const findAddress = (text: string): string | undefined => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
-  const city = lines.findIndex((line, i) => (i < 10 || i >= lines.length - 6) && receiptLocation(line));
+  const city = cityLineIndex(lines);
   if (city < 0) return undefined;
   const street = city > 0 && isStreetLine(lines[city - 1]) ? lines[city - 1] : undefined;
-  return [street, lines[city]].filter(Boolean).map(l => tidy(l as string)).join(', ');
+  const cityLine = lines[city].replace(CITY_STATE, (line, state) =>
+    `${line.slice(0, line.indexOf(','))}, ${state.toUpperCase()}`);
+  return [street, cityLine].filter(Boolean).map(l => tidy(l as string)).join(', ');
 };
 
 interface KnownContact {

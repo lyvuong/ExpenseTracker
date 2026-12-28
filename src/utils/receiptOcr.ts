@@ -3,8 +3,7 @@
 // downloaded from a public CDN on first use, so the library is imported lazily
 // to keep it out of the main bundle.
 import type { Worker } from 'tesseract.js';
-import { receiptLocation } from './receiptLocation';
-import { isStreetLine } from './receiptContact';
+import { cityLineIndex, findAddress, isStreetLine } from './receiptContact';
 import { parseReceipt } from './receiptParser';
 
 let workerPromise: Promise<Worker> | null = null;
@@ -131,7 +130,7 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
     const strip = closeUp(image, paper, paper.top + (i * height) / 2, height);
     const { data } = await worker.recognize(strip);
     const lines = data.text.split('\n').map(l => l.trim()).filter(Boolean);
-    const city = lines.findIndex(l => receiptLocation(l));
+    const city = cityLineIndex(lines);
     if (city >= 0) {
       return [lines[city - 1], lines[city]].filter((l, n) => n === 1 || (l && isStreetLine(l))).join('\n');
     }
@@ -166,7 +165,7 @@ export const readReceiptText = async (file: Blob): Promise<string> => {
     if (totals) text = `${text}\n${totals}`;
   }
   // Added at the end, where the location rules also look.
-  if (!receiptLocation(text)) {
+  if (!findAddress(text)) {
     const address = await readAddressLine(upright, worker);
     if (address) text = `${text}\n${address}`;
   }
