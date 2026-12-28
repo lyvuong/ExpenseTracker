@@ -5,6 +5,7 @@
 import type { Worker } from 'tesseract.js';
 import { receiptLocation } from './receiptLocation';
 import { isStreetLine } from './receiptContact';
+import { parseReceipt } from './receiptParser';
 
 let workerPromise: Promise<Worker> | null = null;
 
@@ -88,6 +89,37 @@ const paperBounds = (image: HTMLCanvasElement) => {
   return { left: left * scale, top: top * scale, width: (right - left) * scale };
 };
 
+/** A full-width slice of the receipt, enlarged. */
+const closeUp = (image: HTMLCanvasElement, paper: { left: number; width: number }, y: number, height: number) => {
+  const strip = document.createElement('canvas');
+  strip.width = 1200;
+  strip.height = Math.round((height / paper.width) * strip.width);
+  const context = strip.getContext('2d');
+  if (!context) throw new Error('Canvas is not available.');
+  context.drawImage(image, paper.left, y, paper.width, height, 0, 0, strip.width, strip.height);
+  return strip;
+};
+
+// Lines that state what was paid. Subtotal, tax and change are not it.
+const PAID_LINE = /amount|t\s*o\s*t\s*a\s*l|paid|debit|credit|visa|master\s?card|amex|discover/i;
+const NOT_PAID_LINE = /sub|tax|change|savings|discount|cash\s*back/i;
+
+/**
+ * Large or spaced-out total lines often read badly in the whole photo. Close-up
+ * strips, from a third of the way down, usually read the figure cleanly.
+ */
+const readTotalLines = async (image: HTMLCanvasElement, worker: Worker): Promise<string | undefined> => {
+  const paper = paperBounds(image);
+  const height = paper.width * 0.3;
+  for (let y = Math.max(paper.top, image.height * 0.35), i = 0; y < image.height && i < 12; y += height / 2, i++) {
+    const { data } = await worker.recognize(closeUp(image, paper, y, Math.min(height, image.height - y)));
+    const lines = data.text.split('\n').filter(l =>
+      PAID_LINE.test(l) && !NOT_PAID_LINE.test(l) && parseReceipt(l).total !== undefined);
+    if (lines.length > 0) return lines.join('\n');
+  }
+  return undefined;
+};
+
 /**
  * Tesseract can skip the small address lines under a large logo. Reading the
  * top of the receipt again in close-up strips usually picks them up.
@@ -96,12 +128,7 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
   const paper = paperBounds(image);
   const height = paper.width * 0.35;
   for (let i = 0; i < 5; i++) {
-    const strip = document.createElement('canvas');
-    strip.width = 1200;
-    strip.height = Math.round((height / paper.width) * strip.width);
-    const context = strip.getContext('2d');
-    if (!context) throw new Error('Canvas is not available.');
-    context.drawImage(image, paper.left, paper.top + (i * height) / 2, paper.width, height, 0, 0, strip.width, strip.height);
+    const strip = closeUp(image, paper, paper.top + (i * height) / 2, height);
     const { data } = await worker.recognize(strip);
     const lines = data.text.split('\n').map(l => l.trim()).filter(Boolean);
     const city = lines.findIndex(l => receiptLocation(l));
@@ -133,8 +160,15 @@ export const readReceiptText = async (file: Blob): Promise<string> => {
     }
     if (bestHasPrices && best.confidence >= READABLE) break;
   }
-  if (receiptLocation(best.text)) return best.text;
+  let text = best.text;
+  if (parseReceipt(text).total === undefined) {
+    const totals = await readTotalLines(upright, worker);
+    if (totals) text = `${text}\n${totals}`;
+  }
   // Added at the end, where the location rules also look.
-  const address = await readAddressLine(upright, worker);
-  return address ? `${best.text}\n${address}` : best.text;
+  if (!receiptLocation(text)) {
+    const address = await readAddressLine(upright, worker);
+    if (address) text = `${text}\n${address}`;
+  }
+  return text;
 };
