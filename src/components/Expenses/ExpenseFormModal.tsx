@@ -443,9 +443,15 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     setError('');
 
     const missing = [!receipt.total && 'total', !vendor && 'vendor', !receipt.date && 'date'].filter(Boolean);
-    return missing.length > 0
+    const message = missing.length > 0
       ? `Filled what I could. Please enter the ${missing.join(' and ')}.`
       : 'Filled from the receipt. Please check each field before saving.';
+    // Otherwise the payment is only a copy from an earlier entry.
+    const paidByCard = receipt.cardLast4 || /\b(debit|credit|visa|master\s?card|amex|discover)\b/i.test(text);
+    if (cardPayment || !paidByCard) return message;
+    return receipt.cardLast4
+      ? `${message} Card ${receipt.cardLast4} isn't assigned yet, so check Payment.`
+      : `${message} The card number couldn't be read, so check Payment.`;
   };
 
   const handleCreateQuickEntity = async () => {
