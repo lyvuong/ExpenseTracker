@@ -224,10 +224,13 @@ const closestVendor = (text: string, vendors: string[]): string | undefined => {
     for (const line of edges) {
       for (let i = 0; i + words.length <= line.length; i++) {
         const seen = line.slice(i, i + words.length).join('');
-        // A logo often loses its first letter ("Ostco"); otherwise it must agree.
-        const lostFirst = name.length >= 6 && seen === name.slice(1);
-        if ((!lostFirst && seen[0] !== name[0]) || Math.abs(seen.length - name.length) > allowed) continue;
-        const distance = editDistance(seen, name);
+        if (Math.abs(seen.length - name.length) > allowed) continue;
+        // A logo often loses its first letter ("Ostco", "HANH oON TOFU"). That
+        // counts as one of the allowed misreads; otherwise it must agree.
+        let distance: number;
+        if (seen[0] === name[0]) distance = editDistance(seen, name);
+        else if (name.length >= 6) distance = 1 + editDistance(seen, name.slice(1));
+        else continue;
         if (distance > allowed) continue;
         if (!best || distance < best.distance || (distance === best.distance && name.length > best.length)) {
           best = { vendor, distance, length: name.length };
