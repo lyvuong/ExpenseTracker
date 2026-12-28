@@ -36,8 +36,34 @@ const prepareImage = async (file: Blob): Promise<HTMLCanvasElement> => {
   return canvas;
 };
 
+const rotate = (source: HTMLCanvasElement, degrees: number): HTMLCanvasElement => {
+  const sideways = degrees % 180 !== 0;
+  const canvas = document.createElement('canvas');
+  canvas.width = sideways ? source.height : source.width;
+  canvas.height = sideways ? source.width : source.height;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas is not available.');
+  context.translate(canvas.width / 2, canvas.height / 2);
+  context.rotate((degrees * Math.PI) / 180);
+  context.drawImage(source, -source.width / 2, -source.height / 2);
+  return canvas;
+};
+
+// Tesseract's confidence (0-100). Sideways or upside-down text comes out as
+// noise scoring around 40 or less; a readable receipt scores well above this.
+const READABLE = 60;
+
+/**
+ * Phone photos of long receipts are often sideways, and Tesseract only reads
+ * upright text, so turn the image until it reads well and keep the best try.
+ */
 export const readReceiptText = async (file: Blob): Promise<string> => {
   const [image, worker] = await Promise.all([prepareImage(file), getWorker()]);
-  const { data } = await worker.recognize(image);
-  return data.text;
+  let best = { text: '', confidence: -1 };
+  for (const degrees of [0, 270, 90, 180]) {
+    const { data } = await worker.recognize(degrees === 0 ? image : rotate(image, degrees));
+    if (data.confidence > best.confidence) best = data;
+    if (best.confidence >= READABLE) break;
+  }
+  return best.text;
 };
