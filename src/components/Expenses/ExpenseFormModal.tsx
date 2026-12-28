@@ -16,7 +16,7 @@ import {
 } from '../../utils/taxGuidance';
 import { isRestaurantReceipt, matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
 import { purchaseLocation, tripOnDate } from '../../utils/receiptLocation';
-import { findAddress, findPhone, vendorByAddress, vendorByPhone } from '../../utils/receiptContact';
+import { findAddress, findPhone, vendorByAddress, vendorByPhone, savedAddress } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
 import { memberForPayment, paymentForCard } from '../../utils/cardMemory';
 import type {
@@ -461,7 +461,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       user: memberForPayment(cardPayment || previous?.paymentType || d.paymentType, memberOptions) || d.user,
       isTaxDeductible: reusePrevious ? previous.isTaxDeductible ?? target === 'Business' : d.isTaxDeductible,
       vendor: vendor || d.vendor,
-      merchantAddress: address || '',
+      merchantAddress: savedAddress(entries, vendor, address) || address || '',
       merchantPhone: phone || '',
       date: receipt.date || d.date,
       time: receipt.time || d.time

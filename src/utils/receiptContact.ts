@@ -57,7 +57,8 @@ export const findAddress = (text: string): string | undefined => {
   const city = cityLineIndex(lines);
   if (city < 0) return streetAndCity(lines);
   // Repaired only here, where the line's place above the city says it is a street.
-  const above = city > 0 ? repairStreetNumber(lines[city - 1]) : '';
+  // Specks read before the number ("_ 1373") are dropped first.
+  const above = city > 0 ? repairStreetNumber(tidy(lines[city - 1])) : '';
   const street = isStreetLine(above) ? above : undefined;
   const cityLine = lines[city].replace(CITY_STATE, (line, state) =>
     `${line.slice(0, line.indexOf(','))}, ${state.toUpperCase()}`);
@@ -79,6 +80,32 @@ const addressKey = (address?: string): string | undefined => {
   const street = address?.match(/^(\d+)\s/)?.[1];
   const zip = address?.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1];
   return street && zip ? `${street} ${zip}` : undefined;
+};
+
+const addressParts = (address = '') => {
+  const [, number, street] = address.match(/^(\d+)\s+([^,]+),/) || [];
+  const zip = address.match(/\b(\d{5})(?:-\d{4})?\s*$/)?.[1];
+  return number && zip ? { number, place: `${street.toLowerCase().replace(/[^a-z]/g, '')} ${zip}` } : undefined;
+};
+
+/** One character of the street number read as another, as 7373 read as 1373. */
+const nearlySame = (a: string, b: string): boolean =>
+  a.length === b.length && [...a].filter((c, i) => c !== b[i]).length <= 1;
+
+/**
+ * The address already saved for this merchant on the same street and ZIP, so a
+ * correction made once carries to later receipts. The most often saved wins.
+ */
+export const savedAddress = (entries: KnownContact[], vendor?: string, address?: string): string | undefined => {
+  const read = addressParts(address);
+  if (!vendor || !read) return undefined;
+  const counts = new Map<string, number>();
+  for (const e of entries) {
+    const saved = addressParts(e.merchantAddress);
+    if (e.vendor.toLowerCase() !== vendor.toLowerCase() || saved?.place !== read.place) continue;
+    if (nearlySame(saved.number, read.number)) counts.set(e.merchantAddress!, (counts.get(e.merchantAddress!) || 0) + 1);
+  }
+  return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0];
 };
 
 /** Only when one merchant has that address: a shopping centre can share it. */
