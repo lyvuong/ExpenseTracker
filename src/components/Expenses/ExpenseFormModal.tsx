@@ -15,6 +15,7 @@ import {
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
 import { matchKnownVendor, parseReceipt } from '../../utils/receiptParser';
+import { receiptLocation, tripOnDate } from '../../utils/receiptLocation';
 import { ReceiptScanner } from './ReceiptScanner';
 import type {
   AssociableHome,
@@ -369,16 +370,25 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       return 'No receipt details found. Try a sharper, straight-on photo.';
     }
 
-    const previous = entries.find(
-      e => e.isEditable && e.vendor.toLowerCase() === vendor?.toLowerCase()
-    );
     const foreign = receipt.currency && receipt.currency !== 'USD' ? receipt.currency : undefined;
+    // A saved trip covering the date wins, then the printed address.
+    const trip = tripOnDate(trips, receipt.date);
+    const location = receiptLocation(text);
+    const travel = Boolean(foreign || trip) || location === 'away';
+    const atHome = !travel && location === 'home';
+
+    const past = entries.filter(e => e.isEditable && e.vendor.toLowerCase() === vendor?.toLowerCase());
+    const previous = travel
+      ? past.find(e => e.target === 'Travel') || past[0]
+      : atHome ? past.find(e => e.target !== 'Travel') : past[0];
     const cardPayment = receipt.cardLast4
       ? availablePaymentTypes.find(p => p.includes(receipt.cardLast4!))
       : undefined;
 
     // Foreign amounts are only supported on Travel entries.
-    const target: ExpenseTarget = foreign ? 'Travel' : previous?.target || draft.target;
+    const target: ExpenseTarget = travel
+      ? 'Travel'
+      : previous?.target || (atHome && draft.target === 'Travel' ? 'Family' : draft.target);
     const reusePrevious = previous?.target === target;
     const category = reusePrevious ? toExpenseCategory(previous.label, target) : undefined;
     const targetChanged = target !== draft.target;
@@ -386,8 +396,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     setDraft(d => ({
       ...d,
       target,
-      targetEntityId: targetChanged ? undefined : d.targetEntityId,
-      targetEntityLabel: targetChanged ? undefined : d.targetEntityLabel,
+      targetEntityId: trip?.id || (targetChanged ? undefined : d.targetEntityId),
+      targetEntityLabel: trip?.name || (targetChanged ? undefined : d.targetEntityLabel),
       category: category || (targetChanged ? getEffectiveCategories(target, taxonomyOverrideDoc)[0]?.id || 'Other' : d.category),
       subcategory: category
         ? toExpenseSubcategory(target, category, previous!.detail)

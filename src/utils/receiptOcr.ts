@@ -3,6 +3,7 @@
 // downloaded from a public CDN on first use, so the library is imported lazily
 // to keep it out of the main bundle.
 import type { Worker } from 'tesseract.js';
+import { receiptLocation } from './receiptLocation';
 
 let workerPromise: Promise<Worker> | null = null;
 
@@ -53,6 +54,56 @@ const rotate = (source: HTMLCanvasElement, degrees: number): HTMLCanvasElement =
 // noise scoring around 40 or less; a readable receipt scores well above this.
 const READABLE = 60;
 
+/** Where the paper is in the photo: the bright area against a darker table. */
+const paperBounds = (image: HTMLCanvasElement) => {
+  const width = 200;
+  const height = Math.max(1, Math.round((image.height / image.width) * width));
+  const small = document.createElement('canvas');
+  small.width = width;
+  small.height = height;
+  const context = small.getContext('2d');
+  if (!context) throw new Error('Canvas is not available.');
+  context.drawImage(image, 0, 0, width, height);
+  const { data } = context.getImageData(0, 0, width, height);
+  const grey = Array.from({ length: width * height }, (_, i) => data[i * 4]);
+  const sorted = [...grey].sort((a, b) => a - b);
+  const middle = (sorted[Math.floor(sorted.length * 0.05)] + sorted[Math.floor(sorted.length * 0.95)]) / 2;
+
+  // The first and last row or column that is at least half as bright as the brightest one.
+  const span = (counts: number[]): [number, number] => {
+    const enough = Math.max(...counts) / 2;
+    return [counts.findIndex(c => c >= enough), counts.length - [...counts].reverse().findIndex(c => c >= enough)];
+  };
+  const [left, right] = span(Array.from({ length: width }, (_, x) =>
+    grey.filter((v, i) => i % width === x && v > middle).length));
+  const [top] = span(Array.from({ length: height }, (_, y) =>
+    grey.slice(y * width + left, y * width + right).filter(v => v > middle).length));
+
+  const scale = image.width / width;
+  return { left: left * scale, top: top * scale, width: (right - left) * scale };
+};
+
+/**
+ * Tesseract can skip the small address lines under a large logo. Reading the
+ * top of the receipt again in close-up strips usually picks them up.
+ */
+const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promise<string | undefined> => {
+  const paper = paperBounds(image);
+  const height = paper.width * 0.35;
+  for (let i = 0; i < 5; i++) {
+    const strip = document.createElement('canvas');
+    strip.width = 1200;
+    strip.height = Math.round((height / paper.width) * strip.width);
+    const context = strip.getContext('2d');
+    if (!context) throw new Error('Canvas is not available.');
+    context.drawImage(image, paper.left, paper.top + (i * height) / 2, paper.width, height, 0, 0, strip.width, strip.height);
+    const { data } = await worker.recognize(strip);
+    const line = data.text.split('\n').find(l => receiptLocation(l));
+    if (line) return line;
+  }
+  return undefined;
+};
+
 /**
  * Phone photos of long receipts are often sideways, and Tesseract only reads
  * upright text, so turn the image until it reads well and keep the best try.
@@ -60,10 +111,18 @@ const READABLE = 60;
 export const readReceiptText = async (file: Blob): Promise<string> => {
   const [image, worker] = await Promise.all([prepareImage(file), getWorker()]);
   let best = { text: '', confidence: -1 };
+  let upright = image;
   for (const degrees of [0, 270, 90, 180]) {
-    const { data } = await worker.recognize(degrees === 0 ? image : rotate(image, degrees));
-    if (data.confidence > best.confidence) best = data;
+    const turned = degrees === 0 ? image : rotate(image, degrees);
+    const { data } = await worker.recognize(turned);
+    if (data.confidence > best.confidence) {
+      best = data;
+      upright = turned;
+    }
     if (best.confidence >= READABLE) break;
   }
-  return best.text;
+  if (receiptLocation(best.text)) return best.text;
+  // Added at the end, where the location rules also look.
+  const address = await readAddressLine(upright, worker);
+  return address ? `${best.text}\n${address}` : best.text;
 };
