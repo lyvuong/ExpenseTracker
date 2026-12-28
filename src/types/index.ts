@@ -144,6 +144,18 @@ export interface ExpenseRecord {
   exchangeRate?: number;      // USD per 1 unit of foreignCurrency, at the time of entry
   merchantAddress?: string;   // as printed on the receipt
   merchantPhone?: string;
+  immichAssetId?: string;     // the photo this entry came from, when a receipt draft was reviewed
+}
+
+// A receipt the home reader sent in, waiting to be checked.
+// households/{code}/receiptDrafts/{immichAssetId}, created by the Worker.
+export interface ReceiptDraft {
+  id: string;
+  member: string; // who took the photo
+  takenAt: string; // ISO date-time
+  text: string; // everything read off the photo
+  error?: string | null; // why reading failed, when it did
+  status: 'new' | 'saved' | 'dismissed';
 }
 
 // Generic, app-agnostic ledger entry. This is the exact same collection

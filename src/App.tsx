@@ -13,6 +13,7 @@ import { HouseholdChallengeScreen } from './components/Auth/HouseholdChallengeSc
 import { TargetEntitiesModal } from './components/Settings/TargetEntitiesModal';
 import { PaymentTypesModal } from './components/Settings/PaymentTypesModal';
 import { AboutPage } from './components/About/AboutPage';
+import { ReceiptReview } from './components/Expenses/ReceiptReview';
 
 import type {
   ActiveTab,
@@ -26,6 +27,7 @@ import type {
   LedgerEntry,
   Office,
   PaymentTypeItem,
+  ReceiptDraft,
   StatementAccount,
   TargetEntity,
   TargetTaxonomyOverride,
@@ -91,12 +93,14 @@ import {
   saveFirestoreTaxonomyOverride,
   saveFirestoreTransaction,
   saveFirestoreTrip,
+  setFirestoreReceiptStatus,
   subscribeAuth,
   subscribeFirestoreAccounts,
   subscribeFirestoreEntities,
   subscribeFirestoreExpenseRecords,
   subscribeFirestoreOffices,
   subscribeFirestorePaymentTypes,
+  subscribeFirestoreReceiptDrafts,
   subscribeFirestoreTaxonomyOverride,
   subscribeFirestoreTransactions,
   subscribeFirestoreTrips,
@@ -104,6 +108,7 @@ import {
   verifyOrCreateHousehold
 } from './services/firebase';
 import { learnCard } from './utils/cardMemory';
+import { duplicateWarnings } from './utils/receiptDrafts';
 
 export const App: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>(() => loadLocalTransactions());
@@ -121,6 +126,8 @@ export const App: React.FC = () => {
   const [householdMembers, setHouseholdMembers] = useState<UserAuditInfo[]>([]);
   const [vehicles, setVehicles] = useState<AssociableVehicle[]>([]);
   const [homes, setHomes] = useState<AssociableHome[]>([]);
+  const [receiptDrafts, setReceiptDrafts] = useState<ReceiptDraft[]>([]);
+  const [reviewingDraft, setReviewingDraft] = useState<ReceiptDraft | null>(null);
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -312,6 +319,15 @@ export const App: React.FC = () => {
     return subscribeHouseholdMembers(familyCode, setHouseholdMembers);
   }, [isFirebaseActive, user, familyCode]);
 
+  // Receipts waiting for review
+  useEffect(() => {
+    if (!isFirebaseActive || !user || !familyCode) {
+      setReceiptDrafts([]);
+      return;
+    }
+    return subscribeFirestoreReceiptDrafts(familyCode, setReceiptDrafts);
+  }, [isFirebaseActive, user, familyCode]);
+
   // Sibling app entities (vehicles / homes)
   useEffect(() => {
     if (!isFirebaseActive || !user || !familyCode) {
@@ -459,6 +475,11 @@ export const App: React.FC = () => {
     [entries]
   );
 
+  const receiptWarnings = useMemo(
+    () => duplicateWarnings(receiptDrafts, entries),
+    [receiptDrafts, entries]
+  );
+
   const memberNames = useMemo(() => {
     const fromHousehold = householdMembers.map(m => normalizeMemberName(m.displayName));
     const fromFamilyEntities = familyMembers.map(f => normalizeMemberName(f.name));
@@ -489,7 +510,21 @@ export const App: React.FC = () => {
     return { success: true, message: `Sharing with household ${cleanCode}.` };
   };
 
+  const openReceipt = (draft: ReceiptDraft) => {
+    setEditingEntry(null);
+    setPresetCategory(undefined);
+    setPresetTarget(undefined);
+    setReviewingDraft(draft);
+    setIsFormOpen(true);
+  };
+
+  const handleDismissReceipt = (draft: ReceiptDraft) => {
+    if (!confirm('Dismiss this receipt? No expense is created, and it will not come back.')) return;
+    setFirestoreReceiptStatus(familyCode, draft.id, 'dismissed');
+  };
+
   const openNewExpense = (category?: string, target?: ExpenseTarget) => {
+    setReviewingDraft(null);
     setEditingEntry(null);
     setPresetCategory(category);
     setPresetTarget(target);
@@ -501,6 +536,7 @@ export const App: React.FC = () => {
       setViewingEntry(entry);
       return;
     }
+    setReviewingDraft(null);
     setEditingEntry(entry);
     setPresetCategory(undefined);
     setPresetTarget(undefined);
@@ -541,7 +577,8 @@ export const App: React.FC = () => {
       exchangeRate: draft.exchangeRate,
       // An empty string, not undefined, so clearing one is saved too.
       merchantAddress: draft.merchantAddress?.trim(),
-      merchantPhone: draft.merchantPhone?.trim()
+      merchantPhone: draft.merchantPhone?.trim(),
+      immichAssetId: reviewingDraft?.id
     };
 
     setTransactions(prev => prev.some(t => t.id === id)
@@ -555,12 +592,14 @@ export const App: React.FC = () => {
 
     setIsFormOpen(false);
     setEditingEntry(null);
+    setReviewingDraft(null);
     setPresetCategory(undefined);
     setPresetTarget(undefined);
 
     if (user && isFirebaseActive) {
       saveFirestoreTransaction(user.uid, transaction, familyCode);
       saveFirestoreExpenseRecord(user.uid, expenseRecord, familyCode);
+      if (reviewingDraft) setFirestoreReceiptStatus(familyCode, reviewingDraft.id, 'saved');
     }
   };
 
@@ -710,6 +749,15 @@ export const App: React.FC = () => {
       <TabBar activeTab={activeTab} onTabChange={setActiveTab} />
 
       <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-5">
+        {(activeTab === 'dashboard' || activeTab === 'log') && (
+          <ReceiptReview
+            drafts={receiptDrafts}
+            warnings={receiptWarnings}
+            onReview={openReceipt}
+            onDismiss={handleDismissReceipt}
+          />
+        )}
+
         {activeTab === 'dashboard' && (
           <Dashboard
             entries={entries}
@@ -767,12 +815,15 @@ export const App: React.FC = () => {
         onClose={() => {
           setIsFormOpen(false);
           setEditingEntry(null);
+          setReviewingDraft(null);
           setPresetCategory(undefined);
           setPresetTarget(undefined);
         }}
         onSave={handleSaveExpense}
         onDelete={handleDeleteExpense}
         initialEntry={editingEntry}
+        receiptDraft={reviewingDraft}
+        duplicateWarning={reviewingDraft ? receiptWarnings.get(reviewingDraft.id) : undefined}
         vendors={vendors}
         entries={entries}
         members={memberNames}

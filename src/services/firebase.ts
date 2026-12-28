@@ -17,10 +17,12 @@ import {
   getDoc,
   getDocs,
   setDoc,
+  updateDoc,
   deleteDoc,
   onSnapshot,
   query,
-  orderBy
+  orderBy,
+  where
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import type {
@@ -31,6 +33,7 @@ import type {
   LedgerEntry,
   Office,
   PaymentTypeItem,
+  ReceiptDraft,
   StatementAccount,
   TargetTaxonomyOverride,
   TaxonomyOverrideDoc,
@@ -716,5 +719,45 @@ export const subscribeFirestoreAccounts = (
     console.warn('[Firestore] Subscribe accounts warning:', err);
     callback([]);
     return () => {};
+  }
+};
+
+// ==========================================
+// Receipt drafts from the home reader (households only)
+// households/{code}/receiptDrafts/{id} — created by the Worker, reviewed here.
+// ==========================================
+
+export const subscribeFirestoreReceiptDrafts = (
+  familyCode: string,
+  callback: (drafts: ReceiptDraft[]) => void
+) => {
+  if (!db || !familyCode) {
+    callback([]);
+    return () => {};
+  }
+  const target = getStorageTarget('', familyCode);
+  const q = query(collection(db, target.root, target.id, 'receiptDrafts'), where('status', '==', 'new'));
+  return onSnapshot(q, (snapshot) => {
+    callback(snapshot.docs
+      .map(docSnap => ({ ...docSnap.data(), id: docSnap.id } as ReceiptDraft))
+      .sort((a, b) => b.takenAt.localeCompare(a.takenAt)));
+  }, (error) => {
+    // The household code stays: a missing rule here must not sign the ledger out.
+    console.warn('[Firestore] Receipt drafts sync error:', error);
+    callback([]);
+  });
+};
+
+export const setFirestoreReceiptStatus = async (
+  familyCode: string,
+  draftId: string,
+  status: ReceiptDraft['status']
+): Promise<void> => {
+  if (!db || !familyCode) return;
+  try {
+    const target = getStorageTarget('', familyCode);
+    await updateDoc(doc(db, target.root, target.id, 'receiptDrafts', draftId), { status });
+  } catch (err) {
+    console.error('[Firestore] Error updating receipt draft:', err);
   }
 };

@@ -30,6 +30,7 @@ import type {
   Office,
   PaymentType,
   PaymentTypeItem,
+  ReceiptDraft,
   StatementAccount,
   TaxonomyOverrideDoc,
   Trip
@@ -44,6 +45,10 @@ interface ExpenseFormModalProps {
   onSave: (draft: ExpenseDraft) => void;
   onDelete?: (id: string) => void;
   initialEntry: LedgerEntry | null;
+  /** A receipt waiting for review, which fills a new entry. */
+  receiptDraft?: ReceiptDraft | null;
+  /** Shown when the receipt looks like one already entered. */
+  duplicateWarning?: string;
   /** Vendors already used in this household, offered as autocomplete. */
   vendors: string[];
   /** Ledger entries, newest first, so a scanned receipt can reuse past choices. */
@@ -106,6 +111,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   onSave,
   onDelete,
   initialEntry,
+  receiptDraft,
+  duplicateWarning,
   vendors,
   entries,
   members,
@@ -145,6 +152,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
   const [amountText, setAmountText] = useState('');
   const [error, setError] = useState('');
+  const [receiptNote, setReceiptNote] = useState('');
   const [selectedVehicleId, setSelectedVehicleId] = useState('');
   const [selectedHomeId, setSelectedHomeId] = useState('');
   const [newEntityPrompt, setNewEntityPrompt] = useState<'trip' | 'office' | 'familyMember' | null>(null);
@@ -216,19 +224,36 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       const target = presetTarget || 'Family';
       const defaultCat = presetCategory || (target === 'Travel' ? 'Transportation' : target === 'Business' ? 'Office & Supplies' : 'Food & Groceries');
       const empty = emptyDraft(normalizeMemberName(currentUser), defaultPaymentType, target, defaultCat);
-      setDraft(empty);
       setAmountText('');
       setUseForeignCurrency(false);
       setForeignAmountText('');
       setForeignCurrency('EUR');
       setExchangeRate(undefined);
+      if (receiptDraft) {
+        // The photo's own date and owner, until the receipt says otherwise.
+        const taken = new Date(receiptDraft.takenAt);
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const base: ExpenseDraft = {
+          ...empty,
+          date: `${taken.getFullYear()}-${pad(taken.getMonth() + 1)}-${pad(taken.getDate())}`,
+          time: `${pad(taken.getHours())}:${pad(taken.getMinutes())}`,
+          user: normalizeMemberName(receiptDraft.member)
+        };
+        setDraft(base);
+        setReceiptNote(receiptDraft.error
+          ? 'The photo could not be read. Please enter the details.'
+          : applyReceipt(receiptDraft.text, base));
+      } else {
+        setDraft(empty);
+      }
     }
+    if (!receiptDraft) setReceiptNote('');
     setConversionNote('');
     setError('');
     setNewEntityPrompt(null);
     setNewEntityName('');
     setNewOfficeType('General Workspace');
-  }, [isOpen, initialEntry, currentUser, presetCategory, presetTarget, defaultPaymentType]);
+  }, [isOpen, initialEntry, receiptDraft, currentUser, presetCategory, presetTarget, defaultPaymentType]);
 
   const memberOptions = useMemo(() => {
     const all = [currentUser, ...members, draft.user].filter(Boolean).map(normalizeMemberName);
@@ -375,7 +400,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
   // Fill the form from receipt text. Fields the receipt doesn't show are left
   // alone; category and payment come from the last entry for the same vendor.
-  const applyReceipt = (text: string): string => {
+  const applyReceipt = (text: string, current: ExpenseDraft = draft): string => {
     const receipt = parseReceipt(text);
     const address = findAddress(text);
     const phone = findPhone(text);
@@ -406,10 +431,10 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     // Foreign amounts are only supported on Travel entries.
     const target: ExpenseTarget = travel
       ? 'Travel'
-      : previous?.target || (atHome && draft.target === 'Travel' ? 'Family' : draft.target);
+      : previous?.target || (atHome && current.target === 'Travel' ? 'Family' : current.target);
     const reusePrevious = previous?.target === target;
     const category = reusePrevious ? toExpenseCategory(previous.label, target) : undefined;
-    const targetChanged = target !== draft.target;
+    const targetChanged = target !== current.target;
 
     setDraft(d => ({
       ...d,
@@ -530,7 +555,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         <div className="flex items-center justify-between px-4 sm:px-5 py-2.5 sm:py-3.5 border-b border-slate-200 gap-2">
           <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
             <h2 className="text-sm sm:text-base font-bold text-slate-900">
-              {initialEntry ? 'Edit Transaction' : 'New Transaction'}
+              {initialEntry ? 'Edit Transaction' : receiptDraft ? 'Review Receipt' : 'New Transaction'}
             </h2>
             {/* Inline Domain Target Switcher */}
             <div className="flex rounded-lg border border-slate-200 bg-slate-100 p-0.5">
@@ -567,7 +592,20 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 sm:px-5 py-3 sm:py-4 space-y-3 sm:space-y-3.5 text-xs">
 
-          {!initialEntry && <ReceiptScanner onText={applyReceipt} />}
+          {!initialEntry && !receiptDraft && <ReceiptScanner onText={applyReceipt} />}
+
+          {receiptDraft && (
+            <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 space-y-1">
+              <p className="font-semibold text-indigo-900">{receiptNote}</p>
+              {duplicateWarning && <p className="font-semibold text-amber-700">{duplicateWarning}</p>}
+              {receiptDraft.text && (
+                <details>
+                  <summary className="cursor-pointer text-indigo-700">What was read from the photo</summary>
+                  <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap text-[11px] text-slate-600">{receiptDraft.text}</pre>
+                </details>
+              )}
+            </div>
+          )}
 
           {/* Row 1: Amount & Debit/Credit Toggle + Linked Entity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">
