@@ -22,7 +22,36 @@ const amountsIn = (line: string): number[] =>
 const NOT_TOTAL = /sub\s*-?\s*total|total\s+(savings|saved|discounts?|tax|items?|number|qty|points)|(savings|discount|tax|items?)\s+total/i;
 const TENDER = /cash|change|tender|savings|discount/i;
 
+const cents = (value: number): number => Math.round(value * 100);
+
+/** Subtotal plus tax, when the receipt prints both. */
+const sumOfParts = (lines: string[]): number | undefined => {
+  const figure = (label: RegExp) => lines.filter(l => label.test(l)).flatMap(amountsIn).pop();
+  const subtotal = figure(/sub\s*-?\s*total/i);
+  const tax = figure(/^\W*(sales\s+)?tax\b/i);
+  return subtotal === undefined || tax === undefined ? undefined : (cents(subtotal) + cents(tax)) / 100;
+};
+
+/**
+ * OCR sometimes reads "$" as "5", turning $228.71 into 5228.71. Undo that only
+ * when the shorter figure is backed up: it is subtotal plus tax, or it is also
+ * printed elsewhere and nothing else on the receipt is larger.
+ */
+const dollarFixer = (lines: string[]) => {
+  const all = lines.flatMap(amountsIn);
+  const expected = sumOfParts(lines);
+  return (value: number): number => {
+    const digits = value.toFixed(2);
+    const shorter = Number(digits.slice(1));
+    if (digits[0] !== '5' || digits[1] === '.' || shorter === 0 || value === expected) return value;
+    if (shorter === expected) return shorter;
+    const othersSmaller = all.every(a => a === value || a <= shorter);
+    return all.includes(shorter) && othersSmaller ? shorter : value;
+  };
+};
+
 const findTotal = (lines: string[]): number | undefined => {
+  const fix = dollarFixer(lines);
   const candidates: number[] = [];
   lines.forEach((line, i) => {
     if (!/total|amount\s+(due|paid)|balance\s+due/i.test(line) || NOT_TOTAL.test(line)) return;
@@ -32,10 +61,14 @@ const findTotal = (lines: string[]): number | undefined => {
     if (found.length > 0) candidates.push(found[found.length - 1]);
   });
   // The largest total wins, so a restaurant's total with tip beats the one before it.
-  if (candidates.length > 0) return Math.max(...candidates);
+  if (candidates.length > 0) return Math.max(...candidates.map(fix));
+
+  // No readable total line: trust subtotal plus tax if that figure is printed too.
+  const expected = sumOfParts(lines);
+  if (expected !== undefined && lines.flatMap(amountsIn).map(fix).includes(expected)) return expected;
 
   const rest = lines.filter(l => !TENDER.test(l)).flatMap(amountsIn);
-  return rest.length > 0 ? Math.max(...rest) : undefined;
+  return rest.length > 0 ? Math.max(...rest.map(fix)) : undefined;
 };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
@@ -88,13 +121,22 @@ const findTime = (text: string): string | undefined => {
   return `${String(hour).padStart(2, '0')}:${match[2]}`;
 };
 
-// "$" is used by many currencies, so it is treated as USD.
+// A symbol or code only counts next to a figure: OCR noise turns stray marks
+// into "¥". "$" is used by many currencies, so it is treated as USD, and a
+// receipt that shows it needs a written code to count as anything else.
+const CODES = 'EUR|GBP|JPY|CAD|AUD|MXN|CHF|CNY|HKD|SGD|KRW|THB|INR|NZD';
+const CODE_BY_AMOUNT = new RegExp(`\\b(${CODES})\\b[\\s:$)]{0,3}\\d|\\d\\s?(${CODES})\\b`);
+const SYMBOLS: [string, RegExp][] = [
+  ['EUR', /€\s?\d|\d\s?€/],
+  ['GBP', /£\s?\d|\d\s?£/],
+  ['JPY', /¥\s?\d|\d\s?¥/]
+];
+
 const findCurrency = (text: string): string | undefined => {
-  if (/€|\bEUR\b/.test(text)) return 'EUR';
-  if (/£|\bGBP\b/.test(text)) return 'GBP';
-  if (/¥|\bJPY\b/.test(text)) return 'JPY';
-  const code = text.match(/\b(CAD|AUD|MXN|CHF|CNY|HKD|SGD|KRW|THB|INR|NZD)\b/);
-  return code?.[1];
+  const code = text.match(CODE_BY_AMOUNT);
+  if (code) return code[1] || code[2];
+  if (text.includes('$')) return undefined;
+  return SYMBOLS.find(([, pattern]) => pattern.test(text))?.[0];
 };
 
 const NOT_VENDOR = /welcome|thank|receipt|invoice|order|store\s*#|cashier|server|table|www\.|https?:|@|\b(street|st\.|avenue|ave\.?|road|rd\.|blvd|suite|drive|dr\.)\b|\b[A-Z]{2}\s+\d{5}\b|\d{3}[-.)\s]\s?\d{3}[-.\s]\d{4}/i;
@@ -160,7 +202,9 @@ const closestVendor = (text: string, vendors: string[]): string | undefined => {
     for (const line of edges) {
       for (let i = 0; i + words.length <= line.length; i++) {
         const seen = line.slice(i, i + words.length).join('');
-        if (seen[0] !== name[0] || Math.abs(seen.length - name.length) > allowed) continue;
+        // A logo often loses its first letter ("Ostco"); otherwise it must agree.
+        const lostFirst = name.length >= 6 && seen === name.slice(1);
+        if ((!lostFirst && seen[0] !== name[0]) || Math.abs(seen.length - name.length) > allowed) continue;
         const distance = editDistance(seen, name);
         if (distance > allowed) continue;
         if (!best || distance < best.distance || (distance === best.distance && name.length > best.length)) {
