@@ -20,14 +20,25 @@ const getWorker = (): Promise<Worker> => {
   return workerPromise;
 };
 
+/** How images are decoded and drawn. The browser's own, unless replaced to run outside one. */
+let platform = {
+  loadImage: (file: Blob): Promise<ImageBitmap> => createImageBitmap(file),
+  createCanvas: (width: number, height: number): HTMLCanvasElement =>
+    Object.assign(document.createElement('canvas'), { width, height }),
+  // What the OCR engine is handed. Outside a browser it can't take a canvas.
+  toOcrInput: (canvas: HTMLCanvasElement): HTMLCanvasElement | Uint8Array => canvas
+};
+
+export const setImagePlatform = (replacement: typeof platform): void => {
+  platform = replacement;
+};
+
 /** Greyscale at a size Tesseract handles well: big photos slow it down, tiny ones lose characters. */
 const prepareImage = async (file: Blob): Promise<HTMLCanvasElement> => {
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await platform.loadImage(file);
   const longest = Math.max(bitmap.width, bitmap.height);
   const scale = longest > 2400 ? 2400 / longest : longest < 1200 ? 2 : 1;
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
+  const canvas = platform.createCanvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is not available.');
   context.fillStyle = '#fff'; // transparent screenshots would otherwise turn black
@@ -38,11 +49,25 @@ const prepareImage = async (file: Blob): Promise<HTMLCanvasElement> => {
   return canvas;
 };
 
+/** Trim away the table around the receipt, so the print gets more of the pixels. */
+const cropToPaper = async (file: Blob): Promise<HTMLCanvasElement | undefined> => {
+  const full = await prepareImage(file);
+  const paper = paperBounds(full);
+  const share = (paper.width * paper.height) / (full.width * full.height);
+  // Nothing to trim on a scan or screenshot; a tiny box means the guess is wrong.
+  if (share > 0.85 || share < 0.15) return undefined;
+  const scale = 2400 / Math.max(paper.width, paper.height);
+  const canvas = platform.createCanvas(Math.round(paper.width * scale), Math.round(paper.height * scale));
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Canvas is not available.');
+  context.drawImage(full, paper.left, paper.top, paper.width, paper.height, 0, 0, canvas.width, canvas.height);
+  return canvas;
+};
+
 const rotate = (source: HTMLCanvasElement, degrees: number): HTMLCanvasElement => {
   const sideways = degrees % 180 !== 0;
-  const canvas = document.createElement('canvas');
-  canvas.width = sideways ? source.height : source.width;
-  canvas.height = sideways ? source.width : source.height;
+  const canvas = platform.createCanvas(
+    sideways ? source.height : source.width, sideways ? source.width : source.height);
   const context = canvas.getContext('2d');
   if (!context) throw new Error('Canvas is not available.');
   context.translate(canvas.width / 2, canvas.height / 2);
@@ -63,9 +88,7 @@ const hasPrices = (text: string): boolean => (text.match(/\d[.,]\d{2}(?!\d)/g)?.
 const paperBounds = (image: HTMLCanvasElement) => {
   const width = 200;
   const height = Math.max(1, Math.round((image.height / image.width) * width));
-  const small = document.createElement('canvas');
-  small.width = width;
-  small.height = height;
+  const small = platform.createCanvas(width, height);
   const context = small.getContext('2d');
   if (!context) throw new Error('Canvas is not available.');
   context.drawImage(image, 0, 0, width, height);
@@ -81,18 +104,16 @@ const paperBounds = (image: HTMLCanvasElement) => {
   };
   const [left, right] = span(Array.from({ length: width }, (_, x) =>
     grey.filter((v, i) => i % width === x && v > middle).length));
-  const [top] = span(Array.from({ length: height }, (_, y) =>
+  const [top, bottom] = span(Array.from({ length: height }, (_, y) =>
     grey.slice(y * width + left, y * width + right).filter(v => v > middle).length));
 
   const scale = image.width / width;
-  return { left: left * scale, top: top * scale, width: (right - left) * scale };
+  return { left: left * scale, top: top * scale, width: (right - left) * scale, height: (bottom - top) * scale };
 };
 
 /** A full-width slice of the receipt, enlarged. */
 const closeUp = (image: HTMLCanvasElement, paper: { left: number; width: number }, y: number, height: number) => {
-  const strip = document.createElement('canvas');
-  strip.width = 1200;
-  strip.height = Math.round((height / paper.width) * strip.width);
+  const strip = platform.createCanvas(1200, Math.round((height / paper.width) * 1200));
   const context = strip.getContext('2d');
   if (!context) throw new Error('Canvas is not available.');
   context.drawImage(image, paper.left, y, paper.width, height, 0, 0, strip.width, strip.height);
@@ -123,7 +144,7 @@ const readMissingLines = async (
   for (const y of [...lower, ...upper]) {
     if (!needTotal && !needDate) break;
     if (!needDate && y < image.height * 0.35) break;
-    const { data } = await worker.recognize(closeUp(image, paper, y, Math.min(height, image.height - y)));
+    const { data } = await worker.recognize(platform.toOcrInput(closeUp(image, paper, y, Math.min(height, image.height - y))));
     const lines = data.text.split('\n');
     if (needTotal) {
       const paid = lines.filter(l =>
@@ -149,7 +170,7 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
   const height = paper.width * 0.35;
   for (let i = 0; i < 5; i++) {
     const strip = closeUp(image, paper, paper.top + (i * height) / 2, height);
-    const { data } = await worker.recognize(strip);
+    const { data } = await worker.recognize(platform.toOcrInput(strip));
     const lines = data.text.split('\n').map(l => l.trim()).filter(Boolean);
     const city = cityLineIndex(lines);
     if (city >= 0) {
@@ -164,23 +185,31 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
  * upright text, so turn the image until it reads well and keep the best try.
  */
 export const readReceiptText = async (file: Blob): Promise<string> => {
-  const [image, worker] = await Promise.all([prepareImage(file), getWorker()]);
+  const [full, cropped, worker] = await Promise.all([prepareImage(file), cropToPaper(file), getWorker()]);
+  const image = cropped || full;
   let best = { text: '', confidence: -1 };
   let bestHasPrices = false;
   let upright = image;
+  let turn = 0;
   for (const degrees of [0, 270, 90, 180]) {
     const turned = degrees === 0 ? image : rotate(image, degrees);
-    const { data } = await worker.recognize(turned);
+    const { data } = await worker.recognize(platform.toOcrInput(turned));
     const priced = hasPrices(data.text);
     // A read with prices beats one without, whatever their scores.
     if (priced === bestHasPrices ? data.confidence > best.confidence : priced) {
       best = data;
       bestHasPrices = priced;
       upright = turned;
+      turn = degrees;
     }
     if (bestHasPrices && best.confidence >= READABLE) break;
   }
   let text = best.text;
+  // A total nothing else agrees with gets a second opinion from the whole photo.
+  if (cropped && !parseReceipt(text).totalConfirmed) {
+    const { data } = await worker.recognize(platform.toOcrInput(turn ? rotate(full, turn) : full));
+    text = `${text}\n${data.text}`;
+  }
   const receipt = parseReceipt(text);
   if (receipt.total === undefined || !receipt.date) {
     const lines = await readMissingLines(upright, worker, receipt.total === undefined, !receipt.date);

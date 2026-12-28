@@ -414,6 +414,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     setDraft(d => ({
       ...d,
       target,
+      transactionType: receipt.refund ? 'Credit' : d.transactionType,
       targetEntityId: trip?.id || (targetChanged ? undefined : d.targetEntityId),
       targetEntityLabel: trip?.name || (targetChanged ? undefined : d.targetEntityLabel),
       category: category || (targetChanged ? getEffectiveCategories(target, taxonomyOverrideDoc)[0]?.id || 'Other' : d.category),

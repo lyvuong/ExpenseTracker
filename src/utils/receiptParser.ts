@@ -9,6 +9,8 @@ export interface ReceiptFields {
   total?: number;
   currency?: string; // ISO 4217, only when the receipt clearly isn't USD
   cardLast4?: string;
+  refund?: boolean; // money back, not a purchase
+  totalConfirmed?: boolean; // a second figure on the receipt agrees
 }
 
 // 1,234.56 / 1.234,56 / 12.50 — always two decimals, so item counts and
@@ -60,7 +62,7 @@ const PAID_BY = /^\W*(amount|paid|debit|credit|visa|master\s?card|amex|discover)
 const hasBiggerGarbledFigure = (lines: string[], best: number): boolean =>
   lines.some(l => Array.from(l.replace(AMOUNT, ' ').matchAll(/\$\s?(\d+)/g)).some(m => Number(m[1]) > best));
 
-const findTotal = (lines: string[]): number | undefined => {
+const readTotal = (lines: string[]): number | undefined => {
   const fix = dollarFixer(lines);
   const candidates: number[] = [];
   lines.forEach((raw, i) => {
@@ -82,12 +84,41 @@ const findTotal = (lines: string[]): number | undefined => {
   const paid = lines.filter(l => PAID_BY.test(l) && !/change|savings|discount/i.test(l)).flatMap(amountsIn);
   if (paid.length > 0) return Math.max(...paid.map(fix));
 
-  const rest = lines.filter(l => !TENDER.test(l)).flatMap(amountsIn);
+  // Tax and rate lines are never the total.
+  const rest = lines.filter(l => !TENDER.test(l) && !/tax|%/i.test(l)).flatMap(amountsIn);
   if (rest.length === 0) return undefined;
   const largest = Math.max(...rest.map(fix));
   // Better to leave the amount blank than to fill in a wrong one.
   return hasBiggerGarbledFigure(lines, largest) ? undefined : largest;
 };
+
+/** Figures stated as what was owed or paid, and whether two of them agree. */
+const findTotal = (lines: string[]): { total?: number; confirmed: boolean } => {
+  const fix = dollarFixer(lines);
+  const stated = lines
+    .map(l => l.replace(/t\s*o\s*t\s*a\s*l/gi, 'total'))
+    .filter(l => (/[t[]?otal|amount|balance|purchase|to pay|mast\w*\W?card/i.test(l) || PAID_BY.test(l)) && !NOT_TOTAL.test(l) && !/change|savings|discount/i.test(l))
+    .flatMap(l => amountsIn(l).slice(-1))
+    .map(fix);
+  const parts = sumOfParts(lines);
+  const agreed = (value: number) => value === parts || stated.filter(v => v === value).length >= 2;
+  const backed = stated.filter(v => v > 0 && agreed(v));
+  const best = backed.length > 0 ? Math.max(...backed) : undefined;
+
+  let total = readTotal(lines);
+  // Far above a figure the receipt repeats is a misread, not a tip.
+  if (best !== undefined && (total === undefined || total > best * 1.35 || total < best)) total = best;
+  // Well under the subtotal means digits were lost. Blank is better than wrong.
+  const subtotal = lines.filter(l => /sub\s*-?\s*total/i.test(l)).flatMap(amountsIn).pop();
+  if (total !== undefined && subtotal !== undefined && total < fix(subtotal) * 0.7) total = undefined;
+
+  return { total, confirmed: total !== undefined && agreed(total) };
+};
+
+/** A trailing minus on a payment or total, or a line that says refund. */
+const isRefund = (text: string): boolean =>
+  /^.*\b(visa|master\s?card|amex|discover|total|mdse)\b.*\d[.,]\d{2}\s?-(?![\w])/im.test(text) ||
+  /\brefund\s+(total|amount)\b/i.test(text);
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -123,15 +154,22 @@ const findDate = (printed: string): string | undefined => {
   ];
 
   for (const [pattern, read] of patterns) {
-    for (const match of text.matchAll(pattern)) {
-      const iso = read(match);
-      if (iso) return iso;
-    }
+    const found = Array.from(text.matchAll(pattern), read).filter((iso): iso is string => Boolean(iso));
+    // A date is often printed more than once. The reading seen most wins; a tie goes to the first.
+    const seen = (date: string) => found.filter(d => d === date).length;
+    if (found.length > 0) return found.reduce((best, date) => (seen(date) > seen(best) ? date : best));
   }
   return undefined;
 };
 
-const findTime = (text: string): string | undefined => {
+// Opening hours are not when the purchase happened.
+const HOURS = /\bopen\b|\bdaily\b|\bhours\b|[ap]\.?m\.?\s*(to|-)\s*\d/i;
+
+const findTime = (printed: string): string | undefined => {
+  const lines = printed.split('\n').filter(l => !HOURS.test(l));
+  // The time beside a date is the most dependable.
+  const dated = lines.filter(l => /\d{1,2}[-/]\d{1,2}[-/]\d{2}/.test(l));
+  const text = [...dated, ...lines].join('\n');
   const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\s*([ap])?\.?(?:m\b)?/i);
   if (!match) return undefined;
   let hour = Number(match[1]);
@@ -159,7 +197,19 @@ const findCurrency = (text: string): string | undefined => {
   return SYMBOLS.find(([, pattern]) => pattern.test(text))?.[0];
 };
 
-const NOT_VENDOR = /welcome|thank|receipt|invoice|order|store\s*#|cashier|server|table|www\.|https?:|@|\b(street|st\.|avenue|ave\.?|road|rd\.|blvd|suite|drive|dr\.)\b|\b[A-Z]{2}\s+\d{5}\b|\d{3}[-.)\s]\s?\d{3}[-.\s]\d{4}/i;
+// Big chains, whose logos OCR often garbles but whose name or website is printed elsewhere.
+const CHAINS: [string, RegExp][] = [
+  ['Aldi', /\baldi\.us\b|^\W*aldi\W*$/im],
+  ['Lidl', /\b[l1i]idl\.com\b|\blidl plus\b/i],
+  ['Costco', /\bcostco\b/i],
+  ['Harris Teeter', /harris\s?teeter/i],
+  ['Trader Joe\'s', /tra[dc]er\s?joe|traderjoes/i],
+  ['Kohl\'s', /\bkohl\s?['’]s\b/i]
+];
+
+const findChain = (text: string): string | undefined => CHAINS.find(([, pattern]) => pattern.test(text))?.[0];
+
+const NOT_VENDOR = /take\s?out|dine\s?in|welcome|thank|receipt|invoice|order|store\s*#|cashier|server|table|www\.|https?:|@|\b(street|st\.|avenue|ave\.?|road|rd\.|blvd|suite|drive|dr\.)\b|\b[A-Z]{2}\s+\d{5}\b|\d{3}[-.)\s]\s?\d{3}[-.\s]\d{4}/i;
 
 // The item table's headings. The store's name is always above them.
 const COLUMN_HEADINGS = /\b(description|qty|quantity|amount|sub\s*-?\s*total)\b|^tax\b/i;
@@ -260,7 +310,7 @@ const LOOK_ALIKE: Record<string, string> = { O: '0', I: '1', l: '1', T: '7', S: 
 
 /** The digits after a run of masking characters, when at most two were misread. */
 const maskedDigits = (text: string): string | undefined => {
-  for (const [, seen] of text.matchAll(/(?:[*•]{2,}|[x#X]{3,})[ \t-]*([0-9OIlTSB]{4})\b/g)) {
+  for (const [, seen] of text.matchAll(/(?:[*•]{2,}|[x#XN]{3,})[ \t-]*([0-9OIlTSB]{4})\b/g)) {
     if (seen.replace(/\D/g, '').length >= 2) return seen.replace(/\D/g, c => LOOK_ALIKE[c]);
   }
   return undefined;
@@ -268,17 +318,22 @@ const maskedDigits = (text: string): string | undefined => {
 
 export const parseReceipt = (text: string): ReceiptFields => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  // Member, rewards and terminal numbers are masked like cards but aren't one.
+  const paying = lines.filter(l => !/rewards|member|merchant\s*id|\b[mt]id\b/i.test(l)).join('\n');
   // OCR often misreads the masking asterisks, so also accept the four digits
   // ending a line that names a card.
-  const cardLast4 = maskedDigits(text) || (
-    text.match(/(?:[*•]{2,}|[x#]{3,}|ending(?:\s+in)?)[\s-]*(\d{4})\b/i) ||
-    text.match(/\b(?:visa|master\s?card|amex|discover|debit|credit|card)\b.*?(\d{4})[^\S\n]*$/im)
+  const cardLast4 = maskedDigits(paying) || (
+    paying.match(/(?:[*•]{2,}|[x#]{3,}|ending(?:\s+in)?)[\s-]*(\d{4})\b/i) ||
+    paying.match(/\b(?:visa|master\s?card|amex|discover|debit|credit|card)\b.*?(\d{4})[^\S\n]*$/im)
   )?.[1];
+  const { total, confirmed } = findTotal(lines);
   return {
-    vendor: findVendor(lines),
+    vendor: findChain(text) || findVendor(lines),
     date: findDate(text),
     time: findTime(text),
-    total: findTotal(lines),
+    total,
+    totalConfirmed: confirmed,
+    refund: isRefund(text),
     currency: findCurrency(text),
     cardLast4
   };

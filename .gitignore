@@ -34,3 +34,7 @@ scripts/Lincoln.db
 public/Lincoln.db-wal
 public/Lincoln.db-shm
 Lincoln.db
+
+# Real receipts and their readings are private
+receipt-reader/samples/
+*.traineddata
