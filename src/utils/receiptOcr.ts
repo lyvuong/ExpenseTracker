@@ -54,6 +54,10 @@ const rotate = (source: HTMLCanvasElement, degrees: number): HTMLCanvasElement =
 // noise scoring around 40 or less; a readable receipt scores well above this.
 const READABLE = 60;
 
+// A sideways read can still score well on noise, but it almost never produces
+// prices. A receipt read the right way up shows at least two.
+const hasPrices = (text: string): boolean => (text.match(/\d[.,]\d{2}(?!\d)/g)?.length || 0) >= 2;
+
 /** Where the paper is in the photo: the bright area against a darker table. */
 const paperBounds = (image: HTMLCanvasElement) => {
   const width = 200;
@@ -111,15 +115,19 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
 export const readReceiptText = async (file: Blob): Promise<string> => {
   const [image, worker] = await Promise.all([prepareImage(file), getWorker()]);
   let best = { text: '', confidence: -1 };
+  let bestHasPrices = false;
   let upright = image;
   for (const degrees of [0, 270, 90, 180]) {
     const turned = degrees === 0 ? image : rotate(image, degrees);
     const { data } = await worker.recognize(turned);
-    if (data.confidence > best.confidence) {
+    const priced = hasPrices(data.text);
+    // A read with prices beats one without, whatever their scores.
+    if (priced === bestHasPrices ? data.confidence > best.confidence : priced) {
       best = data;
+      bestHasPrices = priced;
       upright = turned;
     }
-    if (best.confidence >= READABLE) break;
+    if (bestHasPrices && best.confidence >= READABLE) break;
   }
   if (receiptLocation(best.text)) return best.text;
   // Added at the end, where the location rules also look.

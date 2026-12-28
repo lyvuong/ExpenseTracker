@@ -2,6 +2,7 @@
 // scanned receipt can be matched to one. A payment may have several: a replaced
 // card, or a phone wallet that prints a different number.
 import type { PaymentTypeItem } from '../types';
+import { normalizeMemberName } from './transactions';
 
 /** The four-digit numbers in what was typed, such as "0477, 5330". */
 export const parseCardDigits = (input: string): string[] =>
@@ -24,3 +25,13 @@ export const learnCard = (paymentTypes: PaymentTypeItem[], name: string, cardLas
     return digits.includes(cardLast4) ? [{ ...p, cardDigits: digits.filter(d => d !== cardLast4) }] : [];
   });
 };
+
+/**
+ * The household member a payment belongs to, going by the name in it: "VISA -
+ * Citi Costco - Huong Pham" or "HSA - Huong". Uses the app's own aliases, so
+ * "Anh Vuong" is Ly Vuong. Undefined when it names nobody.
+ */
+export const memberForPayment = (payment: string, members: string[]): string | undefined =>
+  payment.split(/\s+-\s+/).filter(Boolean).reverse()
+    .map(normalizeMemberName)
+    .find(name => members.includes(name));

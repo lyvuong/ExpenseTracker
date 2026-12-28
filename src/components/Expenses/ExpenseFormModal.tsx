@@ -17,7 +17,7 @@ import {
 import { matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
 import { receiptLocation, tripOnDate } from '../../utils/receiptLocation';
 import { ReceiptScanner } from './ReceiptScanner';
-import { paymentForCard } from '../../utils/cardMemory';
+import { memberForPayment, paymentForCard } from '../../utils/cardMemory';
 import type {
   AssociableHome,
   AssociableVehicle,
@@ -414,6 +414,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         ? toExpenseSubcategory(target, category, previous!.detail)
         : targetChanged ? '' : d.subcategory,
       paymentType: cardPayment || previous?.paymentType || d.paymentType,
+      user: memberForPayment(cardPayment || previous?.paymentType || d.paymentType, memberOptions) || d.user,
       isTaxDeductible: reusePrevious ? previous.isTaxDeductible ?? target === 'Business' : d.isTaxDeductible,
       vendor: vendor || d.vendor,
       date: receipt.date || d.date,
@@ -996,7 +997,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                     setDraft(d => ({
                       ...d,
                       accountName: accName || undefined,
-                      paymentType: accName || d.paymentType
+                      paymentType: accName || d.paymentType,
+                      user: memberForPayment(accName, memberOptions) || d.user
                     }));
                   }}
                   className="field py-1.5"
@@ -1049,7 +1051,10 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                 <select
                   id="payment"
                   value={draft.paymentType}
-                  onChange={e => setDraft(d => ({ ...d, paymentType: e.target.value as PaymentType }))}
+                  onChange={e => {
+                    const paymentType = e.target.value as PaymentType;
+                    setDraft(d => ({ ...d, paymentType, user: memberForPayment(paymentType, memberOptions) || d.user }));
+                  }}
                   className="field py-1.5"
                 >
                   {availablePaymentTypes.map(p => <option key={p} value={p}>{p}</option>)}

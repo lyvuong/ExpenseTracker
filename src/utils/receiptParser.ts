@@ -162,12 +162,16 @@ const NOT_VENDOR = /welcome|thank|receipt|invoice|order|store\s*#|cashier|server
 // The item table's headings. The store's name is always above them.
 const COLUMN_HEADINGS = /\b(description|qty|quantity|amount|sub\s*-?\s*total)\b|^tax\b/i;
 
+// OCR noise: symbols no store puts in its name, or a string of tiny fragments.
+const isNoise = (line: string): boolean =>
+  /[~|=<>{}\\_“”«»¢§®©]/.test(line) || (line.split(/\s+/).length >= 3 && !/[a-z]{3}/i.test(line));
+
 const findVendor = (lines: string[]): string | undefined => {
   const headings = lines.findIndex(l => COLUMN_HEADINGS.test(l));
   const header = lines.slice(0, headings >= 0 ? Math.min(headings, 6) : 6);
   const line = header.find(l => {
     const letters = l.replace(/[^a-z]/gi, '').length;
-    return letters >= 3 && letters >= l.replace(/\s/g, '').length * 0.6 && !NOT_VENDOR.test(l);
+    return letters >= 3 && letters >= l.replace(/\s/g, '').length * 0.6 && !NOT_VENDOR.test(l) && !isNoise(l);
   });
   if (!line) return undefined;
   const clean = line.replace(/^[^a-z0-9]+|[^a-z0-9.)']+$/gi, '').replace(/\s+/g, ' ');
