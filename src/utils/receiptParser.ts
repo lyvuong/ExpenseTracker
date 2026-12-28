@@ -102,7 +102,9 @@ const toISODate = (year: number, month: number, day: number): string | undefined
   return `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 };
 
-const findDate = (text: string): string | undefined => {
+const findDate = (printed: string): string | undefined => {
+  // OCR can split "12/26/26" into "1 2/26/26", which would read as February.
+  const text = printed.replace(/(^|\s)1 ([0-2])(?=\/\d{2}\/\d{2})/g, '$11$2');
   const month = `(${MONTHS.join('|')})[a-z]*\\.?`;
   const patterns: [RegExp, (m: RegExpMatchArray) => string | undefined][] = [
     [/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/g, m => toISODate(+m[1], +m[2], +m[3])],

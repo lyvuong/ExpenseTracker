@@ -104,19 +104,40 @@ const PAID_LINE = /amount|t\s*o\s*t\s*a\s*l|paid|debit|credit|visa|master\s?card
 const NOT_PAID_LINE = /sub|tax|change|savings|discount|cash\s*back/i;
 
 /**
- * Large or spaced-out total lines often read badly in the whole photo. Close-up
- * strips, from a third of the way down, usually read the figure cleanly.
+ * Large or spaced-out total lines, and small print like the date, can read badly
+ * in the whole photo. Close-up strips usually read them cleanly. Returns the
+ * lines that give whichever of the two is missing.
  */
-const readTotalLines = async (image: HTMLCanvasElement, worker: Worker): Promise<string | undefined> => {
+const readMissingLines = async (
+  image: HTMLCanvasElement, worker: Worker, needTotal: boolean, needDate: boolean
+): Promise<string[]> => {
   const paper = paperBounds(image);
   const height = paper.width * 0.3;
-  for (let y = Math.max(paper.top, image.height * 0.35), i = 0; y < image.height && i < 12; y += height / 2, i++) {
+  const all: number[] = [];
+  for (let y = paper.top; y < image.height && all.length < 24; y += height / 2) all.push(y);
+  // Totals are never near the top, so start a third of the way down.
+  const lower = all.filter(y => y >= image.height * 0.35);
+  const upper = all.filter(y => y < image.height * 0.35);
+
+  const found: string[] = [];
+  for (const y of [...lower, ...upper]) {
+    if (!needTotal && !needDate) break;
+    if (!needDate && y < image.height * 0.35) break;
     const { data } = await worker.recognize(closeUp(image, paper, y, Math.min(height, image.height - y)));
-    const lines = data.text.split('\n').filter(l =>
-      PAID_LINE.test(l) && !NOT_PAID_LINE.test(l) && parseReceipt(l).total !== undefined);
-    if (lines.length > 0) return lines.join('\n');
+    const lines = data.text.split('\n');
+    if (needTotal) {
+      const paid = lines.filter(l =>
+        PAID_LINE.test(l) && !NOT_PAID_LINE.test(l) && parseReceipt(l).total !== undefined);
+      found.push(...paid);
+      needTotal = paid.length === 0;
+    }
+    if (needDate) {
+      const dated = lines.find(l => parseReceipt(l).date !== undefined);
+      if (dated) found.push(dated);
+      needDate = !dated;
+    }
   }
-  return undefined;
+  return found;
 };
 
 /**
@@ -160,9 +181,10 @@ export const readReceiptText = async (file: Blob): Promise<string> => {
     if (bestHasPrices && best.confidence >= READABLE) break;
   }
   let text = best.text;
-  if (parseReceipt(text).total === undefined) {
-    const totals = await readTotalLines(upright, worker);
-    if (totals) text = `${text}\n${totals}`;
+  const receipt = parseReceipt(text);
+  if (receipt.total === undefined || !receipt.date) {
+    const lines = await readMissingLines(upright, worker, receipt.total === undefined, !receipt.date);
+    if (lines.length > 0) text = [text, ...lines].join('\n');
   }
   // Added at the end, where the location rules also look.
   if (!findAddress(text)) {
