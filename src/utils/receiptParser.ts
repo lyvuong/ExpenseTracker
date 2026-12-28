@@ -50,10 +50,22 @@ const dollarFixer = (lines: string[]) => {
   };
 };
 
+// A line saying how the bill was paid repeats the total.
+const PAID_BY = /^\W*(amount|paid|debit|credit|visa|master\s?card|amex|discover)\b|\b(visa|debit card)\b/i;
+
+/**
+ * True when a "$" figure OCR garbled ("$ 18.495") is bigger than the best clean
+ * one, which is then probably an item price rather than the total.
+ */
+const hasBiggerGarbledFigure = (lines: string[], best: number): boolean =>
+  lines.some(l => Array.from(l.replace(AMOUNT, ' ').matchAll(/\$\s?(\d+)/g)).some(m => Number(m[1]) > best));
+
 const findTotal = (lines: string[]): number | undefined => {
   const fix = dollarFixer(lines);
   const candidates: number[] = [];
-  lines.forEach((line, i) => {
+  lines.forEach((raw, i) => {
+    // Some stores space the word out: "T O T A L".
+    const line = raw.replace(/t\s*o\s*t\s*a\s*l/gi, 'total');
     if (!/total|amount\s+(due|paid)|balance\s+due/i.test(line) || NOT_TOTAL.test(line)) return;
     let found = amountsIn(line);
     // Some layouts print the figure on the line under the label.
@@ -67,8 +79,14 @@ const findTotal = (lines: string[]): number | undefined => {
   const expected = sumOfParts(lines);
   if (expected !== undefined && lines.flatMap(amountsIn).map(fix).includes(expected)) return expected;
 
+  const paid = lines.filter(l => PAID_BY.test(l) && !/change|savings|discount/i.test(l)).flatMap(amountsIn);
+  if (paid.length > 0) return Math.max(...paid.map(fix));
+
   const rest = lines.filter(l => !TENDER.test(l)).flatMap(amountsIn);
-  return rest.length > 0 ? Math.max(...rest.map(fix)) : undefined;
+  if (rest.length === 0) return undefined;
+  const largest = Math.max(...rest.map(fix));
+  // Better to leave the amount blank than to fill in a wrong one.
+  return hasBiggerGarbledFigure(lines, largest) ? undefined : largest;
 };
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
