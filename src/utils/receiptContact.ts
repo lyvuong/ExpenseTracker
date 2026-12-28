@@ -39,11 +39,23 @@ export const cityLineIndex = (lines: string[]): number =>
     return state === state.toUpperCase() || (i > 0 && isStreetLine(lines[i - 1]));
   });
 
+// A street line that ends the way street names do, and a line that is only a name.
+const STREET_END = /\b(st|street|ave|avenue|blvd|boulevard|rd|road|dr|drive|pike|turnpike|hwy|highway|pkwy|parkway|ln|lane|ct|court|cir|circle|pl|place|plaza|way)\.?(\s+[NSEW]{1,2})?\W*$/i;
+const CITY_ONLY = /^[A-Za-z][A-Za-z.'-]+( [A-Za-z.'-]+){0,2}$/;
+
+/** Some receipts print "155 Hillwood Avenue" over "Falls Church", with no state or ZIP. */
+const streetAndCity = (lines: string[]): string | undefined => {
+  const at = lines.slice(0, 10).findIndex(line => isStreetLine(line) && STREET_END.test(line));
+  if (at < 0) return undefined;
+  const city = tidy(lines[at + 1] || '');
+  return [tidy(lines[at]), CITY_ONLY.test(city) ? city : ''].filter(Boolean).join(', ');
+};
+
 /** The city line, with the street line above it when there is one. */
 export const findAddress = (text: string): string | undefined => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const city = cityLineIndex(lines);
-  if (city < 0) return undefined;
+  if (city < 0) return streetAndCity(lines);
   // Repaired only here, where the line's place above the city says it is a street.
   const above = city > 0 ? repairStreetNumber(lines[city - 1]) : '';
   const street = isStreetLine(above) ? above : undefined;
