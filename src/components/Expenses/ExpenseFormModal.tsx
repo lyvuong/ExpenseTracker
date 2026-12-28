@@ -14,6 +14,8 @@ import {
   getSubcategoryTaxGuidance,
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
+import { matchKnownVendor, parseReceipt } from '../../utils/receiptParser';
+import { ReceiptScanner } from './ReceiptScanner';
 import type {
   AssociableHome,
   AssociableVehicle,
@@ -41,6 +43,8 @@ interface ExpenseFormModalProps {
   initialEntry: LedgerEntry | null;
   /** Vendors already used in this household, offered as autocomplete. */
   vendors: string[];
+  /** Ledger entries, newest first, so a scanned receipt can reuse past choices. */
+  entries: LedgerEntry[];
   /** Household members, so an entry can be attributed to whoever paid. */
   members: string[];
   currentUser: string;
@@ -99,6 +103,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   onDelete,
   initialEntry,
   vendors,
+  entries,
   members,
   currentUser,
   presetCategory,
@@ -355,6 +360,63 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     }
   };
 
+  // Fill the form from receipt text. Fields the receipt doesn't show are left
+  // alone; category and payment come from the last entry for the same vendor.
+  const applyReceipt = (text: string): string => {
+    const receipt = parseReceipt(text);
+    const vendor = matchKnownVendor(text, vendors) || receipt.vendor;
+    if (!vendor && !receipt.total && !receipt.date) {
+      return 'No receipt details found. Try a sharper, straight-on photo.';
+    }
+
+    const previous = entries.find(
+      e => e.isEditable && e.vendor.toLowerCase() === vendor?.toLowerCase()
+    );
+    const foreign = receipt.currency && receipt.currency !== 'USD' ? receipt.currency : undefined;
+    const cardPayment = receipt.cardLast4
+      ? availablePaymentTypes.find(p => p.includes(receipt.cardLast4!))
+      : undefined;
+
+    // Foreign amounts are only supported on Travel entries.
+    const target: ExpenseTarget = foreign ? 'Travel' : previous?.target || draft.target;
+    const reusePrevious = previous?.target === target;
+    const category = reusePrevious ? toExpenseCategory(previous.label, target) : undefined;
+    const targetChanged = target !== draft.target;
+
+    setDraft(d => ({
+      ...d,
+      target,
+      targetEntityId: targetChanged ? undefined : d.targetEntityId,
+      targetEntityLabel: targetChanged ? undefined : d.targetEntityLabel,
+      category: category || (targetChanged ? getEffectiveCategories(target, taxonomyOverrideDoc)[0]?.id || 'Other' : d.category),
+      subcategory: category
+        ? toExpenseSubcategory(target, category, previous!.detail)
+        : targetChanged ? '' : d.subcategory,
+      paymentType: cardPayment || previous?.paymentType || d.paymentType,
+      isTaxDeductible: reusePrevious ? previous.isTaxDeductible ?? target === 'Business' : d.isTaxDeductible,
+      vendor: vendor || d.vendor,
+      date: receipt.date || d.date,
+      time: receipt.time || d.time
+    }));
+
+    if (foreign) {
+      setUseForeignCurrency(true);
+      setForeignCurrency(foreign);
+      setForeignAmountText(receipt.total ? receipt.total.toFixed(2) : '');
+      setAmountText(''); // filled by the currency conversion
+    } else {
+      setUseForeignCurrency(false);
+      setForeignAmountText('');
+      if (receipt.total) setAmountText(receipt.total.toFixed(2));
+    }
+    setError('');
+
+    const missing = [!receipt.total && 'total', !vendor && 'vendor', !receipt.date && 'date'].filter(Boolean);
+    return missing.length > 0
+      ? `Filled what I could. Please enter the ${missing.join(' and ')}.`
+      : 'Filled from the receipt. Please check each field before saving.';
+  };
+
   const handleCreateQuickEntity = async () => {
     if (!newEntityName.trim()) return;
     const name = newEntityName.trim();
@@ -465,6 +527,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto px-4 sm:px-5 py-3 sm:py-4 space-y-3 sm:space-y-3.5 text-xs">
+
+          {!initialEntry && <ReceiptScanner onText={applyReceipt} />}
 
           {/* Row 1: Amount & Debit/Credit Toggle + Linked Entity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">

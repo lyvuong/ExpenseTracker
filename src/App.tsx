@@ -754,6 +754,7 @@ export const App: React.FC = () => {
         onDelete={handleDeleteExpense}
         initialEntry={editingEntry}
         vendors={vendors}
+        entries={entries}
         members={memberNames}
         currentUser={memberName}
         presetCategory={presetCategory}

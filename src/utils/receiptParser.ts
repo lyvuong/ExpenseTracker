@@ -1,0 +1,144 @@
+// Plain rules that pick expense fields out of the raw text OCR reads from a
+// printed English receipt. Anything not found is left undefined so the form
+// keeps whatever it already had.
+
+export interface ReceiptFields {
+  vendor?: string;
+  date?: string; // YYYY-MM-DD
+  time?: string; // HH:MM
+  total?: number;
+  currency?: string; // ISO 4217, only when the receipt clearly isn't USD
+  cardLast4?: string;
+}
+
+// 1,234.56 / 1.234,56 / 12.50 — always two decimals, so item counts and
+// reference numbers aren't mistaken for money.
+const AMOUNT = /(?<![\d.,])(\d{1,3}(?:,\d{3})+|\d{1,3}(?:\.\d{3})+|\d+)\s?[.,]\s?(\d{2})(?![\d%]|[.,]\d)/g;
+
+const amountsIn = (line: string): number[] =>
+  Array.from(line.matchAll(AMOUNT), m => Number(`${m[1].replace(/[.,]/g, '')}.${m[2]}`));
+
+// "Total" lines that aren't what was paid.
+const NOT_TOTAL = /sub\s*-?\s*total|total\s+(savings|saved|discounts?|tax|items?|number|qty|points)|(savings|discount|tax|items?)\s+total/i;
+const TENDER = /cash|change|tender|savings|discount/i;
+
+const findTotal = (lines: string[]): number | undefined => {
+  const candidates: number[] = [];
+  lines.forEach((line, i) => {
+    if (!/total|amount\s+(due|paid)|balance\s+due/i.test(line) || NOT_TOTAL.test(line)) return;
+    let found = amountsIn(line);
+    // Some layouts print the figure on the line under the label.
+    if (found.length === 0) found = amountsIn(lines[i + 1] || '');
+    if (found.length > 0) candidates.push(found[found.length - 1]);
+  });
+  // The largest total wins, so a restaurant's total with tip beats the one before it.
+  if (candidates.length > 0) return Math.max(...candidates);
+
+  const rest = lines.filter(l => !TENDER.test(l)).flatMap(amountsIn);
+  return rest.length > 0 ? Math.max(...rest) : undefined;
+};
+
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+
+const toISODate = (year: number, month: number, day: number): string | undefined => {
+  const fullYear = year < 100 ? 2000 + year : year;
+  const date = new Date(fullYear, month - 1, day);
+  if (date.getMonth() !== month - 1 || date.getDate() !== day) return undefined;
+  // A date in the future or years old is almost always a misread.
+  const now = Date.now();
+  const ageDays = (now - date.getTime()) / 86_400_000;
+  if (ageDays < -1 || ageDays > 365 * 5) return undefined;
+  return `${fullYear}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+};
+
+const findDate = (text: string): string | undefined => {
+  const month = `(${MONTHS.join('|')})[a-z]*\\.?`;
+  const patterns: [RegExp, (m: RegExpMatchArray) => string | undefined][] = [
+    [/\b(20\d{2})[-/.](\d{1,2})[-/.](\d{1,2})\b/g, m => toISODate(+m[1], +m[2], +m[3])],
+    [/\b(\d{1,2})([-/.])(\d{1,2})\2(20\d{2}|\d{2})\b/g, m => {
+      const first = +m[1];
+      const second = +m[3];
+      // US month/day unless that's impossible (or the European dotted form).
+      return first > 12 || m[2] === '.'
+        ? toISODate(+m[4], second, first)
+        : toISODate(+m[4], first, second);
+    }],
+    [new RegExp(`\\b${month}\\s*(\\d{1,2}),?\\s*(20\\d{2}|\\d{2})\\b`, 'gi'),
+      m => toISODate(+m[3], MONTHS.indexOf(m[1].toLowerCase()) + 1, +m[2])],
+    [new RegExp(`\\b(\\d{1,2})[\\s-]*${month}[\\s-]*(20\\d{2}|\\d{2})\\b`, 'gi'),
+      m => toISODate(+m[3], MONTHS.indexOf(m[2].toLowerCase()) + 1, +m[1])]
+  ];
+
+  for (const [pattern, read] of patterns) {
+    for (const match of text.matchAll(pattern)) {
+      const iso = read(match);
+      if (iso) return iso;
+    }
+  }
+  return undefined;
+};
+
+const findTime = (text: string): string | undefined => {
+  const match = text.match(/\b([01]?\d|2[0-3]):([0-5]\d)(?::[0-5]\d)?\s*([ap])?\.?(?:m\b)?/i);
+  if (!match) return undefined;
+  let hour = Number(match[1]);
+  const meridiem = match[3]?.toLowerCase();
+  if (meridiem === 'p' && hour < 12) hour += 12;
+  if (meridiem === 'a' && hour === 12) hour = 0;
+  return `${String(hour).padStart(2, '0')}:${match[2]}`;
+};
+
+// "$" is used by many currencies, so it is treated as USD.
+const findCurrency = (text: string): string | undefined => {
+  if (/€|\bEUR\b/.test(text)) return 'EUR';
+  if (/£|\bGBP\b/.test(text)) return 'GBP';
+  if (/¥|\bJPY\b/.test(text)) return 'JPY';
+  const code = text.match(/\b(CAD|AUD|MXN|CHF|CNY|HKD|SGD|KRW|THB|INR|NZD)\b/);
+  return code?.[1];
+};
+
+const NOT_VENDOR = /welcome|thank|receipt|invoice|order|store\s*#|cashier|server|table|www\.|https?:|@|\b(street|st\.|avenue|ave\.?|road|rd\.|blvd|suite|drive|dr\.)\b|\b[A-Z]{2}\s+\d{5}\b|\d{3}[-.)\s]\s?\d{3}[-.\s]\d{4}/i;
+
+const findVendor = (lines: string[]): string | undefined => {
+  const line = lines.slice(0, 6).find(l => {
+    const letters = l.replace(/[^a-z]/gi, '').length;
+    return letters >= 3 && letters >= l.replace(/\s/g, '').length * 0.6 && !NOT_VENDOR.test(l);
+  });
+  if (!line) return undefined;
+  const clean = line.replace(/^[^a-z0-9]+|[^a-z0-9.)']+$/gi, '').replace(/\s+/g, ' ');
+  // Receipts shout in capitals; the ledger doesn't.
+  return clean === clean.toUpperCase()
+    ? clean.toLowerCase().replace(/(^|[\s&/-])([a-z])/g, (_, gap, c) => gap + c.toUpperCase())
+    : clean;
+};
+
+const squash = (value: string): string => value.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+
+/**
+ * A vendor already in the ledger that appears anywhere on the receipt. More
+ * dependable than the top line, which is often a logo OCR can't read.
+ */
+export const matchKnownVendor = (text: string, vendors: string[]): string | undefined => {
+  const haystack = ` ${squash(text)} `;
+  return vendors
+    .filter(v => squash(v).length >= 4 && haystack.includes(` ${squash(v)} `))
+    .sort((a, b) => b.length - a.length)[0];
+};
+
+export const parseReceipt = (text: string): ReceiptFields => {
+  const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
+  // OCR often misreads the masking asterisks, so also accept the four digits
+  // ending a line that names a card.
+  const cardLast4 = (
+    text.match(/(?:[*•]{2,}|[x#]{3,}|ending(?:\s+in)?)[\s-]*(\d{4})\b/i) ||
+    text.match(/\b(?:visa|master\s?card|amex|discover|debit|credit|card)\b.*?(\d{4})[^\S\n]*$/im)
+  )?.[1];
+  return {
+    vendor: findVendor(lines),
+    date: findDate(text),
+    time: findTime(text),
+    total: findTotal(lines),
+    currency: findCurrency(text),
+    cardLast4
+  };
+};
