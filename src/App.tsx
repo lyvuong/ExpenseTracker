@@ -538,7 +538,10 @@ export const App: React.FC = () => {
       accountName: draft.accountName || undefined,
       foreignAmount: draft.foreignAmount,
       foreignCurrency: draft.foreignCurrency,
-      exchangeRate: draft.exchangeRate
+      exchangeRate: draft.exchangeRate,
+      // An empty string, not undefined, so clearing one is saved too.
+      merchantAddress: draft.merchantAddress?.trim(),
+      merchantPhone: draft.merchantPhone?.trim()
     };
 
     setTransactions(prev => prev.some(t => t.id === id)

@@ -142,6 +142,8 @@ export interface ExpenseRecord {
   foreignAmount?: number;
   foreignCurrency?: string;   // ISO 4217 code, e.g. "EUR"
   exchangeRate?: number;      // USD per 1 unit of foreignCurrency, at the time of entry
+  merchantAddress?: string;   // as printed on the receipt
+  merchantPhone?: string;
 }
 
 // Generic, app-agnostic ledger entry. This is the exact same collection
@@ -184,6 +186,8 @@ export interface LedgerEntry extends Transaction {
   foreignAmount?: number;
   foreignCurrency?: string;
   exchangeRate?: number;
+  merchantAddress?: string;   // as printed on the receipt
+  merchantPhone?: string;
 }
 
 // Minimal, read-only views of CarTracker's Vehicle and HomeTracker's Home
@@ -224,6 +228,8 @@ export interface ExpenseDraft {
   foreignAmount?: number;
   foreignCurrency?: string;
   exchangeRate?: number;
+  merchantAddress?: string;   // as printed on the receipt
+  merchantPhone?: string;
 }
 
 export interface FirebaseConfig {

@@ -133,6 +133,8 @@ export const EntryDetailSheet: React.FC<EntryDetailSheetProps> = ({ entry, onClo
               <DetailRow label={entry.amount < 0 ? 'Credited / Deposited to' : 'Account'} value={entry.accountName} />
             )}
             {entry.user && <DetailRow label={entry.amount < 0 ? 'Received / Logged by' : 'Logged by'} value={entry.user} />}
+            {entry.merchantAddress && <DetailRow label="Address" value={entry.merchantAddress} />}
+            {entry.merchantPhone && <DetailRow label="Phone" value={entry.merchantPhone} />}
             {entry.notes && <DetailRow label="Notes" value={entry.notes} />}
           </div>
 

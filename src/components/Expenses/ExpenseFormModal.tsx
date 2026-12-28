@@ -16,6 +16,7 @@ import {
 } from '../../utils/taxGuidance';
 import { matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
 import { receiptLocation, tripOnDate } from '../../utils/receiptLocation';
+import { findAddress, findPhone, vendorByAddress, vendorByPhone } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
 import { memberForPayment, paymentForCard } from '../../utils/cardMemory';
 import type {
@@ -194,6 +195,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
         subcategory: toExpenseSubcategory(target, category, initialEntry.detail),
         paymentType: initialEntry.paymentType,
         accountName: initialEntry.accountName || undefined,
+        merchantAddress: initialEntry.merchantAddress,
+        merchantPhone: initialEntry.merchantPhone,
         user: normalizeMemberName(initialEntry.user || currentUser),
         isTaxDeductible: initialEntry.isTaxDeductible ?? (target === 'Business')
       });
@@ -374,7 +377,11 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   // alone; category and payment come from the last entry for the same vendor.
   const applyReceipt = (text: string): string => {
     const receipt = parseReceipt(text);
-    const vendor = matchKnownVendor(text, vendors) || receipt.vendor;
+    const address = findAddress(text);
+    const phone = findPhone(text);
+    // A known phone number beats the name, which OCR often garbles.
+    const vendor = vendorByPhone(entries, phone) || matchKnownVendor(text, vendors)
+      || vendorByAddress(entries, address) || receipt.vendor;
     if (!vendor && !receipt.total && !receipt.date) {
       return 'No receipt details found. Try a sharper, straight-on photo.';
     }
@@ -417,6 +424,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       user: memberForPayment(cardPayment || previous?.paymentType || d.paymentType, memberOptions) || d.user,
       isTaxDeductible: reusePrevious ? previous.isTaxDeductible ?? target === 'Business' : d.isTaxDeductible,
       vendor: vendor || d.vendor,
+      merchantAddress: address || '',
+      merchantPhone: phone || '',
       date: receipt.date || d.date,
       time: receipt.time || d.time
     }));
@@ -974,6 +983,48 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
                   className="field py-1.5"
                 />
               </div>
+            </div>
+          </div>
+
+          {/* Where the merchant is, filled from a scanned receipt */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="field-label" htmlFor="merchantAddress">Address · optional</label>
+                {draft.merchantAddress && (
+                  <a
+                    href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(draft.merchantAddress)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-[11px] font-semibold text-sky-700 hover:text-sky-900"
+                  >
+                    Map
+                  </a>
+                )}
+              </div>
+              <input
+                id="merchantAddress"
+                value={draft.merchantAddress || ''}
+                onChange={e => setDraft(d => ({ ...d, merchantAddress: e.target.value }))}
+                className="field py-1.5"
+              />
+            </div>
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="field-label" htmlFor="merchantPhone">Phone · optional</label>
+                {draft.merchantPhone && (
+                  <a href={`tel:${draft.merchantPhone}`} className="text-[11px] font-semibold text-sky-700 hover:text-sky-900">
+                    Call
+                  </a>
+                )}
+              </div>
+              <input
+                id="merchantPhone"
+                type="tel"
+                value={draft.merchantPhone || ''}
+                onChange={e => setDraft(d => ({ ...d, merchantPhone: e.target.value }))}
+                className="field py-1.5"
+              />
             </div>
           </div>
 

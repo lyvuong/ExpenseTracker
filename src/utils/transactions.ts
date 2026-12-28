@@ -135,6 +135,8 @@ export const parseTransaction = (
     targetEntityId,
     targetEntityLabel,
     accountName,
+    merchantAddress: expenseRecord?.merchantAddress,
+    merchantPhone: expenseRecord?.merchantPhone,
     foreignAmount,
     foreignCurrency,
     exchangeRate,

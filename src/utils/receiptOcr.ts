@@ -4,6 +4,7 @@
 // to keep it out of the main bundle.
 import type { Worker } from 'tesseract.js';
 import { receiptLocation } from './receiptLocation';
+import { isStreetLine } from './receiptContact';
 
 let workerPromise: Promise<Worker> | null = null;
 
@@ -102,8 +103,11 @@ const readAddressLine = async (image: HTMLCanvasElement, worker: Worker): Promis
     if (!context) throw new Error('Canvas is not available.');
     context.drawImage(image, paper.left, paper.top + (i * height) / 2, paper.width, height, 0, 0, strip.width, strip.height);
     const { data } = await worker.recognize(strip);
-    const line = data.text.split('\n').find(l => receiptLocation(l));
-    if (line) return line;
+    const lines = data.text.split('\n').map(l => l.trim()).filter(Boolean);
+    const city = lines.findIndex(l => receiptLocation(l));
+    if (city >= 0) {
+      return [lines[city - 1], lines[city]].filter((l, n) => n === 1 || (l && isStreetLine(l))).join('\n');
+    }
   }
   return undefined;
 };
