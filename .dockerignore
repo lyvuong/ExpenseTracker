@@ -1,0 +1,9 @@
+# The reader image needs only its own source and the scanner's.
+*
+!receipt-reader
+!src/utils
+!src/types
+receipt-reader/node_modules
+receipt-reader/dist
+receipt-reader/samples
+**/*.traineddata

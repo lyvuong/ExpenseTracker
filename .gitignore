@@ -42,3 +42,5 @@ receipt-reader/samples/
 # Local Wrangler state and secrets
 .wrangler/
 .dev.vars*
+
+receipt-reader/dist/

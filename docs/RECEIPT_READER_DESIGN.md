@@ -1,6 +1,6 @@
 # Receipt Reader: Immich companion container
 
-**Status:** DRAFT. Built so far: the reading test and the endpoint (`worker/index.ts`). Written 2026-12-28. Server: Immich v4.0.1 on Unraid (Compose Manager Plus).
+**Status:** DRAFT. Built so far: the reading test, the endpoint (`worker/index.ts`), "To review" in the app and the container (`receipt-reader/`, set up per its README). The container image has not run on Unraid yet. Written 2026-12-28. Server: Immich v4.0.1 on Unraid (Compose Manager Plus).
 
 ## Goal
 
@@ -86,7 +86,7 @@ It lists the whole album each time instead of asking for "changed since". Adding
 ```yaml
 services:
   receipt-reader:
-    image: ghcr.io/<owner>/receipt-reader:latest
+    image: ghcr.io/lyvuong/receipt-reader:latest
     restart: unless-stopped
     user: "99:100"
     environment:
@@ -166,7 +166,7 @@ Step 1 is first because the rest depends on it.
 
 - The workflow trigger, filter and action names in v4.0.1 (seen in the 3.4.0 source, not re-checked). Setting up the workflow in the Immich UI settles it.
 - That OCR is enabled under Immich's machine learning settings.
-- The search request above (built from the v4.0.1 schema, not run).
+- The search request above (checked against the v4.0.1 schema and a pretend server, not a real one).
 - That `@napi-rs/canvas` applies the same greyscale/contrast filter, and photo rotation comes through.
 
 ## Open questions
