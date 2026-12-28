@@ -99,8 +99,13 @@ const findCurrency = (text: string): string | undefined => {
 
 const NOT_VENDOR = /welcome|thank|receipt|invoice|order|store\s*#|cashier|server|table|www\.|https?:|@|\b(street|st\.|avenue|ave\.?|road|rd\.|blvd|suite|drive|dr\.)\b|\b[A-Z]{2}\s+\d{5}\b|\d{3}[-.)\s]\s?\d{3}[-.\s]\d{4}/i;
 
+// The item table's headings. The store's name is always above them.
+const COLUMN_HEADINGS = /\b(description|qty|quantity|amount|sub\s*-?\s*total)\b|^tax\b/i;
+
 const findVendor = (lines: string[]): string | undefined => {
-  const line = lines.slice(0, 6).find(l => {
+  const headings = lines.findIndex(l => COLUMN_HEADINGS.test(l));
+  const header = lines.slice(0, headings >= 0 ? Math.min(headings, 6) : 6);
+  const line = header.find(l => {
     const letters = l.replace(/[^a-z]/gi, '').length;
     return letters >= 3 && letters >= l.replace(/\s/g, '').length * 0.6 && !NOT_VENDOR.test(l);
   });
@@ -114,15 +119,69 @@ const findVendor = (lines: string[]): string | undefined => {
 
 const squash = (value: string): string => value.toLowerCase().replace(/['’]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 
+/** Number of single-character edits that turn one string into the other. */
+const editDistance = (a: string, b: string): number => {
+  let previous = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const current = [i];
+    for (let j = 1; j <= b.length; j++) {
+      current[j] = Math.min(
+        previous[j] + 1,
+        current[j - 1] + 1,
+        previous[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+    }
+    previous = current;
+  }
+  return previous[b.length];
+};
+
+// A store prints its name at the top or bottom. Looking only there stops a
+// misread word among the items or card details from matching a vendor.
+const edgeLines = (text: string): string[] => {
+  const lines = text.split('\n').map(squash).filter(Boolean);
+  return [...lines.slice(0, 8), ...lines.slice(8).slice(-4)];
+};
+
 /**
- * A vendor already in the ledger that appears anywhere on the receipt. More
- * dependable than the top line, which is often a logo OCR can't read.
+ * The ledger vendor closest to a name on those lines, allowing for a misread letter or two ("Racelay" for "RaceWay").
+ */
+const closestVendor = (text: string, vendors: string[]): string | undefined => {
+  const edges = edgeLines(text).map(l => l.split(' '));
+  let best: { vendor: string; distance: number; length: number } | undefined;
+
+  for (const vendor of vendors) {
+    const words = squash(vendor).split(' ');
+    const name = words.join('');
+    // Short names are too easily confused with ordinary words.
+    if (name.length < 5) continue;
+    const allowed = name.length < 7 ? 1 : 2;
+
+    for (const line of edges) {
+      for (let i = 0; i + words.length <= line.length; i++) {
+        const seen = line.slice(i, i + words.length).join('');
+        if (seen[0] !== name[0] || Math.abs(seen.length - name.length) > allowed) continue;
+        const distance = editDistance(seen, name);
+        if (distance > allowed) continue;
+        if (!best || distance < best.distance || (distance === best.distance && name.length > best.length)) {
+          best = { vendor, distance, length: name.length };
+        }
+      }
+    }
+  }
+  return best?.vendor;
+};
+
+/**
+ * A vendor already in the ledger that appears on the receipt. More dependable
+ * than the top line, which is often a logo OCR can't read cleanly.
  */
 export const matchKnownVendor = (text: string, vendors: string[]): string | undefined => {
-  const haystack = ` ${squash(text)} `;
-  return vendors
-    .filter(v => squash(v).length >= 4 && haystack.includes(` ${squash(v)} `))
+  const edges = edgeLines(text).map(l => ` ${l} `);
+  const exact = vendors
+    .filter(v => squash(v).length >= 4 && edges.some(l => l.includes(` ${squash(v)} `)))
     .sort((a, b) => b.length - a.length)[0];
+  return exact || closestVendor(text, vendors);
 };
 
 export const parseReceipt = (text: string): ReceiptFields => {
