@@ -10,6 +10,16 @@ export const isStreetLine = (line: string): boolean =>
 
 const tidy = (line: string): string => line.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9.]+$/g, '').replace(/\s+/g, ' ');
 
+// Digits OCR commonly reads as letters on a receipt's dot print.
+const LOOKALIKE: Record<string, string> = { f: '7', T: '7', l: '1', I: '1', '|': '1', O: '0', S: '5', B: '8', Z: '2' };
+
+/** "f373 Boston Blvd" is "7373 Boston Blvd": one misread character in the street number. */
+const repairStreetNumber = (line: string): string =>
+  line.replace(/^(\W{0,3})([\dfTlI|OSBZ]{3,6})(?=\s+[A-Za-z])/, (whole, lead: string, number: string) =>
+    number.replace(/\d/g, '').length === 1
+      ? lead + number.replace(/\D/, letter => LOOKALIKE[letter])
+      : whole);
+
 export const findPhone = (text: string): string | undefined => {
   const match = text.match(PHONE);
   return match ? `${match[1]}-${match[2]}-${match[3]}` : undefined;
@@ -34,7 +44,9 @@ export const findAddress = (text: string): string | undefined => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   const city = cityLineIndex(lines);
   if (city < 0) return undefined;
-  const street = city > 0 && isStreetLine(lines[city - 1]) ? lines[city - 1] : undefined;
+  // Repaired only here, where the line's place above the city says it is a street.
+  const above = city > 0 ? repairStreetNumber(lines[city - 1]) : '';
+  const street = isStreetLine(above) ? above : undefined;
   const cityLine = lines[city].replace(CITY_STATE, (line, state) =>
     `${line.slice(0, line.indexOf(','))}, ${state.toUpperCase()}`);
   return [street, cityLine].filter(Boolean).map(l => tidy(l as string)).join(', ');
