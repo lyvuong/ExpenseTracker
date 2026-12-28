@@ -38,3 +38,7 @@ Lincoln.db
 # Real receipts and their readings are private
 receipt-reader/samples/
 *.traineddata
+
+# Local Wrangler state and secrets
+.wrangler/
+.dev.vars*

@@ -1,9 +1,13 @@
 name = "expensetracker"
 compatibility_date = "2026-07-30"
+main = "worker/index.ts"
 
 [assets]
 directory = "./dist"
 not_found_handling = "single-page-application"
+binding = "ASSETS"
+# Only the API runs code; the app itself is still served as static files.
+run_worker_first = ["/api/*"]
 
 [observability]
 enabled = false

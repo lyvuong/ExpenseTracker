@@ -1,6 +1,6 @@
 # Receipt Reader: Immich companion container
 
-**Status:** DRAFT design, no code yet. Written 2026-12-28. Server: Immich v4.0.1 on Unraid (Compose Manager Plus).
+**Status:** DRAFT. Built so far: the reading test and the endpoint (`worker/index.ts`). Written 2026-12-28. Server: Immich v4.0.1 on Unraid (Compose Manager Plus).
 
 ## Goal
 
@@ -115,7 +115,18 @@ The app is static files today. This adds a Worker script (`main` in `wrangler.to
 - Creates `households/{HOUSEHOLD_CODE}/receiptDrafts/{assetId}` with `status: "new"`, **create only**. A repeat returns success and changes nothing, so a dismissed draft never comes back, even if `state.json` is lost.
 - Writes through the Firestore REST API with a Google service account.
 
-Secrets in Cloudflare: `RECEIPT_SECRET`, the service account key. Variable: `HOUSEHOLD_CODE`.
+Secrets in Cloudflare: `RECEIPT_SECRET`, `HOUSEHOLD_CODE`, `FIREBASE_SERVICE_ACCOUNT`. Until all three are set, the endpoint answers 503 and does nothing.
+
+### Turning it on
+
+1. In the Google Cloud console for the Firebase project, create a service account used only for this, give it the role **Cloud Datastore User**, and make a JSON key. That role can read and write the whole database, so treat the file like a password and delete your copy after step 2.
+2. In the Cloudflare dashboard, open the `expensetracker` Worker, **Settings**, **Variables and Secrets**, and add all three as type **Secret**:
+   - `FIREBASE_SERVICE_ACCOUNT`: the whole JSON file
+   - `HOUSEHOLD_CODE`: your household code
+   - `RECEIPT_SECRET`: a long random string. The container gets the same one.
+3. Add the rule in section 4 to the live Firestore rules.
+
+Test with `npm run test:worker` (Google is faked).
 
 The service account bypasses Firestore rules, so this key is powerful. It stays in Cloudflare, and the endpoint can only create drafts. Someone who steals `RECEIPT_SECRET` from Unraid can add junk drafts but cannot read anything.
 
