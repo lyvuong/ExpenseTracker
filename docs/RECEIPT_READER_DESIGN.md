@@ -68,10 +68,20 @@ A small Node service. It opens no ports.
 1. Find their album: `GET /api/albums?name=Receipts&isOwned=true`.
 2. List its assets: `POST /api/search/metadata` with `{"filter":{"albumIds":{"any":["<id>"]}},"size":250}`, following `nextCursor`.
 3. Skip IDs already in `state.json`, and anything that is not an image.
-4. For each new one: `GET /api/assets/{id}/original`, read it, post the draft.
+4. For each new one: `GET /api/assets/{id}` for the photo's place and local time (below), `GET /api/assets/{id}/original`, read it, post the draft.
 5. Record the ID only after the Worker accepts it, so failures retry next cycle.
 
 It lists the whole album each time instead of asking for "changed since". Adding an old photo to an album may not change the photo's update time, and it would be missed. A receipts album is small enough for this.
+
+**Where and when it was taken**
+
+Immich already reads each photo's metadata, so the container only asks for it (`asset.read` covers it).
+
+- `takenLocal`: Immich's `localDateTime`, the clock where the photo was taken. Sent only when the photo has a time zone.
+- `place`: `home` within `HOME_RADIUS_MILES` (50) of `HOME_LOCATION`, else `away`. Sent only when the photo has GPS and `HOME_LOCATION` is set.
+- `city`: Immich's reverse-geocoded city with its state, or country abroad.
+
+Checked on the server on 2026-12-28: all 30 receipt-like camera photos from 2026 had GPS and a time zone; screenshots and saved images had no GPS.
 
 **Reading the photo**
 
@@ -94,6 +104,8 @@ services:
       TRACKER_URL: https://<expensetracker-domain>
       RECEIPT_SECRET: ${RECEIPT_SECRET}
       POLL_SECONDS: 300
+      HOME_LOCATION: ${HOME_LOCATION}
+      HOME_RADIUS_MILES: 50
     volumes:
       - /mnt/user/appdata/receipt-reader:/data
 ```
@@ -108,7 +120,9 @@ The app is static files today. This adds a Worker script (`main` in `wrangler.to
 
 ```json
 { "assetId": "uuid", "member": "name", "takenAt": "ISO time", "text": "raw OCR text",
-  "fields": { "vendor": "", "date": "", "total": 0 }, "error": null }
+  "fields": { "vendor": "", "date": "", "total": 0 },
+  "photo": { "place": "away", "city": "Richmond, Virginia", "takenLocal": "2026-12-26T17:05" },
+  "error": null }
 ```
 
 - Validates the shape and caps the size.
@@ -133,6 +147,7 @@ The service account bypasses Firestore rules, so this key is powerful. It stays 
 ## 4. App changes
 
 - Subscribe to `receiptDrafts` where `status == "new"`, and show a "To review" count. Everyone in the household sees all drafts, each labelled with who snapped it.
+- Travel or local is decided in this order: a saved trip covering the date or a foreign currency; then `photo.place`, only if the photo was taken on the receipt's date; then the printed address. **Scan receipt** in the app has no photo details, so it still uses the trip, currency and address.
 - The draft's `member` fills the expense's member. A card already assigned to someone still wins, as it does today.
 - Opening a draft opens the normal add form and runs the existing `applyReceipt(text)`. Vendor matching, category, card memory and trip detection work as they do for **Scan receipt**.
 - **Duplicates:** warn "possible duplicate" when an existing expense or another draft has the same total and date and a similar vendor. Never drop it automatically.
@@ -150,7 +165,7 @@ The Firebase project is shared with the other apps, so edit the live rules, do n
 
 ## Privacy
 
-The photo and its location data stay at home. The receipt text (which can include the store address and last four card digits) and the parsed fields go to Cloudflare and Firestore.
+The photo and its coordinates stay at home. The receipt text (which can include the store address and last four card digits), the parsed fields, the photo's city, `home` or `away`, and its local time go to Cloudflare and Firestore.
 
 ## Build order
 

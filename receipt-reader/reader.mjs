@@ -1,6 +1,6 @@
 // Watches each person's "Receipts" album in Immich, reads new photos with the
 // app's own scanner and sends the drafts to ExpenseTracker. Opens no ports and
-// changes nothing in Immich. See docs/RECEIPT_READER_DESIGN.md.
+// changes nothing in Immich. A photo's coordinates are used here and never sent. See docs/RECEIPT_READER_DESIGN.md.
 //
 // Built with `npm run build`; runs as dist/reader.js.
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
@@ -24,6 +24,42 @@ const tracker = need('TRACKER_URL').replace(/\/+$/, '');
 const secret = need('RECEIPT_SECRET');
 const pollSeconds = Math.max(30, Number(process.env.POLL_SECONDS) || 300);
 const dataDir = path.resolve(process.env.DATA_DIR || '/data');
+
+// Optional: "latitude,longitude". Without it no photo is marked home or away.
+const readHome = () => {
+  const value = process.env.HOME_LOCATION?.trim();
+  if (!value) return undefined;
+  const [lat, lon, ...rest] = value.split(',').map(part => (part.trim() ? Number(part) : NaN));
+  if (rest.length || !(Math.abs(lat) <= 90) || !(Math.abs(lon) <= 180)) {
+    throw new Error('HOME_LOCATION must be "latitude,longitude", for example "38.9,-77.04".');
+  }
+  return { lat, lon };
+};
+const home = readHome();
+const homeRadiusMiles = Number(process.env.HOME_RADIUS_MILES) || 50;
+
+/** Great-circle distance. */
+const milesBetween = (a, b) => {
+  const rad = degrees => degrees * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2
+    + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lon - a.lon) / 2) ** 2;
+  return 2 * 3958.8 * Math.asin(Math.sqrt(h));
+};
+
+/** Where and when the photo was taken, as far as Immich knows. */
+const photoInfo = ({ exifInfo, localDateTime }) => {
+  const { latitude, longitude, city, state, country, timeZone } = exifInfo || {};
+  const info = {};
+  // localDateTime is the wall clock where the photo was taken, despite its "Z".
+  // With no time zone it is only a guess, so it is left out.
+  if (timeZone && localDateTime) info.takenLocal = localDateTime.slice(0, 16);
+  if (typeof latitude === 'number' && typeof longitude === 'number') {
+    if (home) info.place = milesBetween(home, { lat: latitude, lon: longitude }) <= homeRadiusMiles ? 'home' : 'away';
+    const region = country === 'United States of America' ? state : country;
+    if (city) info.city = [city, region].filter(Boolean).join(', ').slice(0, 100);
+  }
+  return Object.keys(info).length ? info : undefined;
+};
 
 const log = (...parts) => console.log(new Date().toISOString(), ...parts);
 
@@ -101,7 +137,9 @@ const checkEngine = async () => {
 };
 
 const handle = async (account, asset, state) => {
-  const download = await call(`${immich}/assets/${asset.id}/original`, { headers: { 'x-api-key': account.apiKey } });
+  const headers = { 'x-api-key': account.apiKey };
+  const details = await (await call(`${immich}/assets/${asset.id}`, { headers })).json();
+  const download = await call(`${immich}/assets/${asset.id}/original`, { headers });
   const photo = new Blob([await download.arrayBuffer()]);
   await checkEngine();
 
@@ -127,6 +165,7 @@ const handle = async (account, asset, state) => {
       takenAt: asset.fileCreatedAt,
       text,
       fields: parseReceipt(text),
+      photo: photoInfo(details),
       error
     })
   })).json();
@@ -166,6 +205,7 @@ process.on('SIGINT', () => process.exit(0));
 await mkdir(dataDir, { recursive: true });
 process.chdir(dataDir); // Tesseract keeps its language data in the working folder
 log(`Checking Immich every ${pollSeconds} seconds.`);
+log(home ? `Photos within ${homeRadiusMiles} miles of home count as local.` : 'HOME_LOCATION is not set, so photos are not marked home or away.');
 for (;;) {
   try {
     await cycle();

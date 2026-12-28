@@ -25,7 +25,8 @@ export const ReceiptReview: React.FC<ReceiptReviewProps> = ({ drafts, warnings, 
       <ul className="mt-2 max-h-72 overflow-y-auto divide-y divide-slate-100">
         {drafts.map(draft => {
           const receipt = parseReceipt(draft.text);
-          const taken = new Date(draft.takenAt).toLocaleDateString();
+          const local = draft.photo?.takenLocal?.slice(0, 10);
+          const taken = new Date(local ? `${local}T00:00:00` : draft.takenAt).toLocaleDateString();
           return (
             <li key={draft.id} className="flex items-center gap-2 py-2">
               <div className="flex-1 min-w-0 text-xs">
@@ -33,7 +34,7 @@ export const ReceiptReview: React.FC<ReceiptReviewProps> = ({ drafts, warnings, 
                   {draft.error ? 'Could not be read' : receipt.vendor || 'Unknown vendor'}
                   {receipt.total ? ` · ${formatMoney(receipt.total)}` : ''}
                 </p>
-                <p className="text-slate-500">{draft.member} · photo {taken}</p>
+                <p className="text-slate-500">{draft.member} · photo {taken}{draft.photo?.city ? ` in ${draft.photo.city}` : ''}</p>
                 {warnings.has(draft.id) && <p className="text-amber-700">{warnings.get(draft.id)}</p>}
               </div>
               <button type="button" onClick={() => onReview(draft)} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700">

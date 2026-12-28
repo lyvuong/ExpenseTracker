@@ -147,12 +147,20 @@ export interface ExpenseRecord {
   immichAssetId?: string;     // the photo this entry came from, when a receipt draft was reviewed
 }
 
+// What the home reader learned from a receipt photo's own metadata.
+export interface PhotoInfo {
+  place?: 'home' | 'away'; // by distance from home
+  city?: string;
+  takenLocal?: string; // YYYY-MM-DDTHH:MM, on the clock where it was taken
+}
+
 // A receipt the home reader sent in, waiting to be checked.
 // households/{code}/receiptDrafts/{immichAssetId}, created by the Worker.
 export interface ReceiptDraft {
   id: string;
   member: string; // who took the photo
   takenAt: string; // ISO date-time
+  photo?: PhotoInfo;
   text: string; // everything read off the photo
   error?: string | null; // why reading failed, when it did
   status: 'new' | 'saved' | 'dismissed';

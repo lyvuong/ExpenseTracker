@@ -60,6 +60,20 @@ test('creates a draft in the household', async () => {
   assert.equal(fields.fields.mapValue.fields.extra, undefined);
 });
 
+test('keeps what the photo says, but never coordinates', async () => {
+  firestoreStatus = 200;
+  await send({ ...draft, photo: { place: 'away', city: 'Richmond, Virginia', takenLocal: '2026-12-26T13:31', latitude: 37.5, longitude: -77.4 } });
+  const { fields } = JSON.parse(calls[1].init.body);
+  assert.deepEqual(fields.photo.mapValue.fields, {
+    place: { stringValue: 'away' },
+    city: { stringValue: 'Richmond, Virginia' },
+    takenLocal: { stringValue: '2026-12-26T13:31' }
+  });
+
+  await send({ ...draft, photo: { place: 'nearby', takenLocal: 'yesterday' } });
+  assert.equal(JSON.parse(calls[1].init.body).fields.photo, undefined);
+});
+
 test('a repeat changes nothing', async () => {
   firestoreStatus = 409;
   const response = await send(draft);

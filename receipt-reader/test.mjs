@@ -79,7 +79,14 @@ test('reads new album photos once and sends drafts the endpoint accepts', async 
       const items = cursor ? [asset(BROKEN, 'IMAGE'), asset(VIDEO, 'VIDEO')] : [asset(GOOD, 'IMAGE')];
       return [200, { assets: { items, nextCursor: cursor ? null : 'page-2' } }];
     }
-    const id = url.pathname.split('/')[3];
+    const [, , , id, original] = url.pathname.split('/');
+    if (!original) {
+      // Taken at 17:05 in Richmond, about 100 miles from the pretend home.
+      return [200, id !== GOOD ? {} : {
+        localDateTime: '2026-12-26T17:05:00.000Z',
+        exifInfo: { latitude: 37.54, longitude: -77.43, city: 'Richmond', state: 'Virginia', country: 'United States of America', timeZone: 'America/New_York' }
+      }];
+    }
     downloads.push(id);
     return [200, id === GOOD ? receiptPhoto() : Buffer.from('not a picture')];
   });
@@ -102,7 +109,7 @@ test('reads new album photos once and sends drafts the endpoint accepts', async 
 
   const run = () => new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [reader], {
-      env: { ...process.env, IMMICH_URL: immich.url, TRACKER_URL: app.url, RECEIPT_SECRET: SECRET, DATA_DIR: dataDir, ONCE: '1' }
+      env: { ...process.env, IMMICH_URL: immich.url, TRACKER_URL: app.url, RECEIPT_SECRET: SECRET, DATA_DIR: dataDir, HOME_LOCATION: '38.90,-77.04', ONCE: '1' }
     });
     let output = '';
     child.stdout.on('data', d => { output += d; });
@@ -118,7 +125,13 @@ test('reads new album photos once and sends drafts the endpoint accepts', async 
   assert.equal(good.member.stringValue, 'Pat');
   assert.equal(good.status.stringValue, 'new');
   assert.equal(good.fields.mapValue.fields.total.doubleValue, 6.36, good.text.stringValue);
+  assert.deepEqual(good.photo.mapValue.fields, {
+    place: { stringValue: 'away' },
+    city: { stringValue: 'Richmond, Virginia' },
+    takenLocal: { stringValue: '2026-12-26T17:05' }
+  });
   assert.doesNotMatch(first, /CORNER MARKET/i, 'receipt text stays out of the log');
+  assert.doesNotMatch(first, /38\.9|37\.54/, 'coordinates stay out of the log');
 
   await run();
   assert.equal(drafts.size, 1, 'an unreadable photo waits for its third try');

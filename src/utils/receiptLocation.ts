@@ -1,6 +1,6 @@
-// Works out from a scanned receipt's address, and the saved trips, whether it
-// was a travel expense.
-import type { Trip } from '../types';
+// Works out from a scanned receipt's address, its photo and the saved trips,
+// whether it was a travel expense.
+import type { PhotoInfo, Trip } from '../types';
 
 // ZIP codes starting with these are home (Northern Virginia).
 const HOME_ZIP_PREFIXES = ['201', '220', '221', '222', '223'];
@@ -35,6 +35,14 @@ export const receiptLocation = (text: string): 'home' | 'away' | undefined => {
   }
   return undefined;
 };
+
+/**
+ * Where the purchase was made. The photo's location counts only when it was
+ * taken on the receipt's date: one photographed later, back at home, says
+ * nothing about the store. Otherwise the printed address decides.
+ */
+export const purchaseLocation = (text: string, date?: string, photo?: PhotoInfo): 'home' | 'away' | undefined =>
+  (date && photo?.takenLocal?.startsWith(date) ? photo.place : undefined) || receiptLocation(text);
 
 /** The saved trip under way on that date. */
 export const tripOnDate = (trips: Trip[], date?: string): Trip | undefined =>

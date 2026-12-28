@@ -19,6 +19,7 @@ interface Draft {
   takenAt: string;
   text: string;
   fields: Record<string, string | number | boolean>;
+  photo?: Record<string, string>;
   error: string | null;
 }
 
@@ -58,10 +59,20 @@ const isText = (value: unknown, max: number): value is string =>
 
 const FIELD_NAMES = ['vendor', 'date', 'time', 'total', 'currency', 'cardLast4', 'refund', 'totalConfirmed'];
 
+/** What the reader learned from the photo itself. Coordinates are not accepted. */
+const toPhoto = (input: unknown): Draft['photo'] => {
+  const { place, city, takenLocal } = (input ?? {}) as Record<string, unknown>;
+  const kept: Record<string, string> = {};
+  if (place === 'home' || place === 'away') kept.place = place;
+  if (isText(city, 100) && city) kept.city = city;
+  if (isText(takenLocal, 16) && /^\d{4}-\d\d-\d\dT\d\d:\d\d$/.test(takenLocal)) kept.takenLocal = takenLocal;
+  return Object.keys(kept).length ? kept : undefined;
+};
+
 /** Only the expected keys, each of the expected kind. Anything else is dropped. */
 const toDraft = (input: unknown): Draft | undefined => {
   if (typeof input !== 'object' || input === null) return undefined;
-  const { assetId, member, takenAt, text, fields, error } = input as Record<string, unknown>;
+  const { assetId, member, takenAt, text, fields, photo, error } = input as Record<string, unknown>;
   if (!isText(assetId, 36) || !UUID.test(assetId)) return undefined;
   if (!isText(member, 80) || !member.trim()) return undefined;
   if (!isText(takenAt, 40) || Number.isNaN(Date.parse(takenAt))) return undefined;
@@ -75,7 +86,8 @@ const toDraft = (input: unknown): Draft | undefined => {
       kept[name] = value;
     }
   }
-  return { assetId: assetId.toLowerCase(), member: member.trim(), takenAt, text, fields: kept, error: error ?? null };
+  const where = toPhoto(photo);
+  return { assetId: assetId.toLowerCase(), member: member.trim(), takenAt, text, fields: kept, ...(where && { photo: where }), error: error ?? null };
 };
 
 const base64url = (data: string | ArrayBuffer): string => {

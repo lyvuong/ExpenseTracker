@@ -15,7 +15,7 @@ import {
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
 import { matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
-import { receiptLocation, tripOnDate } from '../../utils/receiptLocation';
+import { purchaseLocation, tripOnDate } from '../../utils/receiptLocation';
 import { findAddress, findPhone, vendorByAddress, vendorByPhone } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
 import { memberForPayment, paymentForCard } from '../../utils/cardMemory';
@@ -28,6 +28,7 @@ import type {
   FamilyMember,
   LedgerEntry,
   Office,
+  PhotoInfo,
   PaymentType,
   PaymentTypeItem,
   ReceiptDraft,
@@ -231,18 +232,23 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       setExchangeRate(undefined);
       if (receiptDraft) {
         // The photo's own date and owner, until the receipt says otherwise.
+        // The clock where it was taken wins over this device's time zone.
         const taken = new Date(receiptDraft.takenAt);
         const pad = (n: number) => String(n).padStart(2, '0');
+        const [date, time] = receiptDraft.photo?.takenLocal?.split('T') || [
+          `${taken.getFullYear()}-${pad(taken.getMonth() + 1)}-${pad(taken.getDate())}`,
+          `${pad(taken.getHours())}:${pad(taken.getMinutes())}`
+        ];
         const base: ExpenseDraft = {
           ...empty,
-          date: `${taken.getFullYear()}-${pad(taken.getMonth() + 1)}-${pad(taken.getDate())}`,
-          time: `${pad(taken.getHours())}:${pad(taken.getMinutes())}`,
+          date,
+          time,
           user: normalizeMemberName(receiptDraft.member)
         };
         setDraft(base);
         setReceiptNote(receiptDraft.error
           ? 'The photo could not be read. Please enter the details.'
-          : applyReceipt(receiptDraft.text, base));
+          : applyReceipt(receiptDraft.text, base, receiptDraft.photo));
       } else {
         setDraft(empty);
       }
@@ -400,7 +406,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
   // Fill the form from receipt text. Fields the receipt doesn't show are left
   // alone; category and payment come from the last entry for the same vendor.
-  const applyReceipt = (text: string, current: ExpenseDraft = draft): string => {
+  const applyReceipt = (text: string, current: ExpenseDraft = draft, photo?: PhotoInfo): string => {
     const receipt = parseReceipt(text);
     const address = findAddress(text);
     const phone = findPhone(text);
@@ -412,9 +418,10 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     }
 
     const foreign = receipt.currency && receipt.currency !== 'USD' ? receipt.currency : undefined;
-    // A saved trip covering the date wins, then the printed address.
+    // A saved trip covering the date wins, then the photo's location if it was
+    // taken that day, then the printed address.
     const trip = tripOnDate(trips, receipt.date);
-    const location = receiptLocation(text);
+    const location = purchaseLocation(text, receipt.date, photo);
     const travel = Boolean(foreign || trip) || location === 'away';
     const atHome = !travel && location === 'home';
 

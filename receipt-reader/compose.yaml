@@ -1,5 +1,5 @@
 # Unraid, Compose Manager Plus: its own stack, separate from Immich.
-# Put RECEIPT_SECRET in the stack's .env file, not here.
+# Put RECEIPT_SECRET and HOME_LOCATION in the stack's .env file, not here.
 services:
   receipt-reader:
     image: ghcr.io/lyvuong/receipt-reader:latest
@@ -11,5 +11,7 @@ services:
       TRACKER_URL: https://expensetracker.lv5.org
       RECEIPT_SECRET: ${RECEIPT_SECRET}
       POLL_SECONDS: 300
+      HOME_LOCATION: ${HOME_LOCATION}
+      HOME_RADIUS_MILES: 50
     volumes:
       - /mnt/user/appdata/receipt-reader:/data
