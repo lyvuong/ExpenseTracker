@@ -246,11 +246,22 @@ export const matchKnownVendor = (text: string, vendors: string[]): string | unde
   return exact || closestVendor(text, vendors);
 };
 
+// OCR often reads a digit as a look-alike letter ("04TT" for "0477").
+const LOOK_ALIKE: Record<string, string> = { O: '0', I: '1', l: '1', T: '7', S: '5', B: '8' };
+
+/** The digits after a run of masking characters, when at most two were misread. */
+const maskedDigits = (text: string): string | undefined => {
+  for (const [, seen] of text.matchAll(/(?:[*•]{2,}|[x#X]{3,})[ \t-]*([0-9OIlTSB]{4})\b/g)) {
+    if (seen.replace(/\D/g, '').length >= 2) return seen.replace(/\D/g, c => LOOK_ALIKE[c]);
+  }
+  return undefined;
+};
+
 export const parseReceipt = (text: string): ReceiptFields => {
   const lines = text.split('\n').map(l => l.trim()).filter(Boolean);
   // OCR often misreads the masking asterisks, so also accept the four digits
   // ending a line that names a card.
-  const cardLast4 = (
+  const cardLast4 = maskedDigits(text) || (
     text.match(/(?:[*•]{2,}|[x#]{3,}|ending(?:\s+in)?)[\s-]*(\d{4})\b/i) ||
     text.match(/\b(?:visa|master\s?card|amex|discover|debit|credit|card)\b.*?(\d{4})[^\S\n]*$/im)
   )?.[1];
@@ -262,4 +273,18 @@ export const parseReceipt = (text: string): ReceiptFields => {
     currency: findCurrency(text),
     cardLast4
   };
+};
+
+/**
+ * The entry to copy for a merchant: the newest one in the category used most
+ * among the last ten, so a single unusual purchase doesn't decide it.
+ * Entries are newest first.
+ */
+export const usualEntry = <T extends { target?: string; label: string }>(entries: T[]): T | undefined => {
+  const recent = entries.slice(0, 10);
+  const key = (e: T) => `${e.target}|${e.label}`;
+  const uses = new Map<string, number>();
+  recent.forEach(e => uses.set(key(e), (uses.get(key(e)) || 0) + 1));
+  // A tie goes to the newer entry.
+  return recent.reduce<T | undefined>((best, e) => (!best || uses.get(key(e))! > uses.get(key(best))! ? e : best), undefined);
 };

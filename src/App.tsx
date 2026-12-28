@@ -103,6 +103,7 @@ import {
   subscribeHouseholdMembers,
   verifyOrCreateHousehold
 } from './services/firebase';
+import { learnCard } from './utils/cardMemory';
 
 export const App: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>(() => loadLocalTransactions());
@@ -372,6 +373,22 @@ export const App: React.FC = () => {
       }
       return pt;
     }));
+  };
+
+  const savePaymentTypeChanges = (changed: PaymentTypeItem[]) => {
+    if (changed.length === 0) return;
+    setPaymentTypes(prev => prev.map(pt => changed.find(c => c.id === pt.id) || pt));
+    if (user && isFirebaseActive) {
+      changed.forEach(pt => saveFirestorePaymentType(user.uid, pt, familyCode));
+    }
+  };
+
+  const handleSetCardDigits = (id: string, cardDigits: string[]) => {
+    savePaymentTypeChanges(paymentTypes.filter(pt => pt.id === id).map(pt => ({ ...pt, cardDigits })));
+  };
+
+  const handleLearnCard = (paymentType: string, cardLast4: string) => {
+    savePaymentTypeChanges(learnCard(paymentTypes, paymentType, cardLast4));
   };
 
   const handleDeletePaymentType = (id: string) => {
@@ -761,6 +778,7 @@ export const App: React.FC = () => {
         presetTarget={presetTarget}
         paymentTypes={paymentTypes}
         onManagePaymentTypes={() => setIsPaymentModalOpen(true)}
+        onLearnCard={handleLearnCard}
         accounts={accounts}
         trips={trips}
         offices={offices}
@@ -785,6 +803,7 @@ export const App: React.FC = () => {
         currentUserName={memberName}
         onAddPaymentType={handleAddPaymentType}
         onUpdatePaymentType={handleUpdatePaymentType}
+        onSetCardDigits={handleSetCardDigits}
         onDeletePaymentType={handleDeletePaymentType}
       />
 

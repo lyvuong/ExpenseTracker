@@ -115,6 +115,7 @@ export interface PaymentTypeItem {
   isSystemDefault?: boolean;
   isDefault?: boolean;
   createdAt?: string;
+  cardDigits?: string[]; // last four digits of its cards, to match receipts
 }
 
 export type PaymentType = string;

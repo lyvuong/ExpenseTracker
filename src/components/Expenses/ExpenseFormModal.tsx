@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { X, Trash2, Store, Settings2, Plane, Plus, Building2, UsersRound, Landmark, Globe2 } from 'lucide-react';
 import {
   PAYMENT_TYPES as DEFAULT_PAYMENT_TYPES,
@@ -14,9 +14,10 @@ import {
   getSubcategoryTaxGuidance,
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
-import { matchKnownVendor, parseReceipt } from '../../utils/receiptParser';
+import { matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
 import { receiptLocation, tripOnDate } from '../../utils/receiptLocation';
 import { ReceiptScanner } from './ReceiptScanner';
+import { paymentForCard } from '../../utils/cardMemory';
 import type {
   AssociableHome,
   AssociableVehicle,
@@ -56,6 +57,7 @@ interface ExpenseFormModalProps {
   paymentTypes?: PaymentTypeItem[];
   /** Callback to open payment types management modal. */
   onManagePaymentTypes?: () => void;
+  onLearnCard?: (paymentType: string, cardLast4: string) => void;
   /** Accounts synced from Statements PWA. */
   accounts?: StatementAccount[];
   trips?: Trip[];
@@ -111,6 +113,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   presetTarget,
   paymentTypes = [],
   onManagePaymentTypes,
+  onLearnCard,
   accounts = [],
   trips = [],
   offices = [],
@@ -153,6 +156,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   const [exchangeRate, setExchangeRate] = useState<number | undefined>(undefined);
   const [isConverting, setIsConverting] = useState(false);
   const [conversionNote, setConversionNote] = useState('');
+  // The card on the scanned receipt, so saving can learn how it was paid.
+  const scannedCard = useRef<string | undefined>(undefined);
+
+  useEffect(() => {
+    scannedCard.current = undefined;
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -379,10 +388,12 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
 
     const past = entries.filter(e => e.isEditable && e.vendor.toLowerCase() === vendor?.toLowerCase());
     const previous = travel
-      ? past.find(e => e.target === 'Travel') || past[0]
-      : atHome ? past.find(e => e.target !== 'Travel') : past[0];
+      ? usualEntry(past.filter(e => e.target === 'Travel')) || past[0]
+      : usualEntry(atHome ? past.filter(e => e.target !== 'Travel') : past);
+    scannedCard.current = receipt.cardLast4;
+    // The payment that lists this card, else one named after it.
     const cardPayment = receipt.cardLast4
-      ? availablePaymentTypes.find(p => p.includes(receipt.cardLast4!))
+      ? paymentForCard(paymentTypes, receipt.cardLast4) || availablePaymentTypes.find(p => p.includes(receipt.cardLast4!))
       : undefined;
 
     // Foreign amounts are only supported on Travel entries.
@@ -480,6 +491,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     }
     const foreignAmt = parseFloat(foreignAmountText);
     const hasForeignAmount = draft.target === 'Travel' && useForeignCurrency && Number.isFinite(foreignAmt) && foreignAmt > 0;
+    if (scannedCard.current) onLearnCard?.(draft.paymentType, scannedCard.current);
     onSave({
       ...draft,
       amount: Math.round(amount * 100) / 100,

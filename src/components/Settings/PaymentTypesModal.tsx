@@ -14,6 +14,7 @@ import {
   UserCheck
 } from 'lucide-react';
 import type { PaymentTypeItem } from '../../types';
+import { parseCardDigits } from '../../utils/cardMemory';
 
 interface PaymentTypesModalProps {
   isOpen: boolean;
@@ -24,6 +25,7 @@ interface PaymentTypesModalProps {
   onAddPaymentType: (name: string) => void;
   onUpdatePaymentType: (id: string, name: string) => void;
   onDeletePaymentType: (id: string) => void;
+  onSetCardDigits: (id: string, cardDigits: string[]) => void;
 }
 
 const getPaymentIcon = (name: string) => {
@@ -43,7 +45,8 @@ export const PaymentTypesModal: React.FC<PaymentTypesModalProps> = ({
   currentUserName = 'Ly Vuong',
   onAddPaymentType,
   onUpdatePaymentType,
-  onDeletePaymentType
+  onDeletePaymentType,
+  onSetCardDigits
 }) => {
   const [newName, setNewName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -200,8 +203,27 @@ export const PaymentTypesModal: React.FC<PaymentTypesModalProps> = ({
                           />
                         ) : (
                           <div className="min-w-0">
-                            <span className="text-sm font-medium text-slate-800 truncate block">{item.name}</span>
+                            <span className="text-sm font-medium text-slate-800 break-words block">{item.name}</span>
                             <span className="text-[11px] text-slate-400 truncate block">Owner: {ownerDisplay}</span>
+                            {/* Anyone in the household may fill these in, as saving a scan does. */}
+                            <input
+                              key={(item.cardDigits || []).join()}
+                              type="text"
+                              inputMode="numeric"
+                              defaultValue={(item.cardDigits || []).join(', ')}
+                              onBlur={e => {
+                                const digits = parseCardDigits(e.target.value);
+                                e.target.value = digits.join(', ');
+                                if (digits.join() !== (item.cardDigits || []).join()) onSetCardDigits(item.id, digits);
+                              }}
+                              onKeyDown={e => {
+                                if (e.key === 'Enter') e.currentTarget.blur();
+                              }}
+                              placeholder="Card last 4"
+                              aria-label={`Last 4 digits of ${item.name}`}
+                              title="Last 4 digits of the card. Separate several with commas."
+                              className="field py-1 text-xs !w-32 mt-1 tabular"
+                            />
                           </div>
                         )}
                       </div>
