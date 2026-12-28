@@ -14,7 +14,7 @@ import {
   getSubcategoryTaxGuidance,
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
-import { matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
+import { isRestaurantReceipt, matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
 import { purchaseLocation, tripOnDate } from '../../utils/receiptLocation';
 import { findAddress, findPhone, vendorByAddress, vendorByPhone } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
@@ -440,7 +440,13 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       ? 'Travel'
       : previous?.target || (atHome && current.target === 'Travel' ? 'Family' : current.target);
     const reusePrevious = previous?.target === target;
-    const category = reusePrevious ? toExpenseCategory(previous.label, target) : undefined;
+    let category = reusePrevious ? toExpenseCategory(previous.label, target) : undefined;
+    let subcategory = category ? toExpenseSubcategory(target, category, previous!.detail) : undefined;
+    // A vendor not seen before: the receipt itself can say it was a meal out.
+    if (!category && isRestaurantReceipt(text)) {
+      category = { Family: 'Food & Groceries', Travel: 'Food & Dining', Business: 'Travel & Meals' }[target];
+      subcategory = target === 'Business' ? '' : 'Restaurants';
+    }
     const targetChanged = target !== current.target;
 
     setDraft(d => ({
@@ -450,9 +456,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
       targetEntityId: trip?.id || (targetChanged ? undefined : d.targetEntityId),
       targetEntityLabel: trip?.name || (targetChanged ? undefined : d.targetEntityLabel),
       category: category || (targetChanged ? getEffectiveCategories(target, taxonomyOverrideDoc)[0]?.id || 'Other' : d.category),
-      subcategory: category
-        ? toExpenseSubcategory(target, category, previous!.detail)
-        : targetChanged ? '' : d.subcategory,
+      subcategory: category ? subcategory || '' : targetChanged ? '' : d.subcategory,
       paymentType: cardPayment || previous?.paymentType || d.paymentType,
       user: memberForPayment(cardPayment || previous?.paymentType || d.paymentType, memberOptions) || d.user,
       isTaxDeductible: reusePrevious ? previous.isTaxDeductible ?? target === 'Business' : d.isTaxDeductible,

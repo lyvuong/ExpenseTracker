@@ -352,3 +352,8 @@ export const usualEntry = <T extends { target?: string; label: string }>(entries
   // A tie goes to the newer entry.
   return recent.reduce<T | undefined>((best, e) => (!best || uses.get(key(e))! > uses.get(key(best))! ? e : best), undefined);
 };
+
+// Lines a restaurant prints and a shop doesn't. "Order #" and "Cashier" are on both.
+const RESTAURANT = /\btable\s*#?\s*\d|\bgratuity\b|\bserver\b\s*[:#]|\bguests?\b\s*[:#]?\s*\d|\bdine[\s-]?in\b|\btake[\s-]?out\b|^\s*tip\b\s*[:$_]/im;
+
+export const isRestaurantReceipt = (text: string): boolean => RESTAURANT.test(text);
