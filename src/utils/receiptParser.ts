@@ -92,6 +92,20 @@ const readTotal = (lines: string[]): number | undefined => {
   return hasBiggerGarbledFigure(lines, largest) ? undefined : largest;
 };
 
+/**
+ * The subtotal, unless it was misread: one the items above it come nowhere near
+ * adding up to, as when "18.27" reads "184.97".
+ */
+const believableSubtotal = (lines: string[], fix: (value: number) => number): number | undefined => {
+  let at = lines.length - 1;
+  while (at >= 0 && !(/sub\s*-?\s*total/i.test(lines[at]) && amountsIn(lines[at]).length)) at--;
+  if (at < 0) return undefined;
+  const subtotal = fix(amountsIn(lines[at]).pop()!);
+  const above = lines.slice(0, at).flatMap(amountsIn).map(fix);
+  // With only a figure or two above it, there are no items to judge by.
+  return above.length >= 3 && above.reduce((sum, v) => sum + v, 0) < subtotal / 2 ? undefined : subtotal;
+};
+
 /** Figures stated as what was owed or paid, and whether two of them agree. */
 const findTotal = (lines: string[]): { total?: number; confirmed: boolean } => {
   const fix = dollarFixer(lines);
@@ -103,8 +117,8 @@ const findTotal = (lines: string[]): { total?: number; confirmed: boolean } => {
   const parts = sumOfParts(lines);
   const agreed = (value: number) => value === parts || stated.filter(v => v === value).length >= 2;
   // Well under the subtotal is a part of the bill (a split payment) or lost digits.
-  const subtotal = lines.filter(l => /sub\s*-?\s*total/i.test(l)).flatMap(amountsIn).pop();
-  const tooSmall = (value: number) => subtotal !== undefined && value < fix(subtotal) * 0.7;
+  const subtotal = believableSubtotal(lines, fix);
+  const tooSmall = (value: number) => subtotal !== undefined && value < subtotal * 0.7;
   const backed = stated.filter(v => v > 0 && !tooSmall(v) && agreed(v));
   const best = backed.length > 0 ? Math.max(...backed) : undefined;
 
