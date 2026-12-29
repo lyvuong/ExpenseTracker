@@ -1,5 +1,5 @@
 import React from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, ReceiptText } from 'lucide-react';
 import { getCategoryMeta, SOURCE_META } from '../../constants/categories';
 import { formatDayLabel, formatMoney } from '../../utils/transactions';
 import type { ExpenseTarget, LedgerEntry } from '../../types';
@@ -80,6 +80,11 @@ export const EntryRow: React.FC<EntryRowProps> = ({ entry, onEdit, onView, showD
           {entry.accountName && (
             <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-200 truncate max-w-[140px]" title={`Account: ${entry.accountName}`}>
               🏦 {entry.accountName}
+            </span>
+          )}
+          {entry.immichAssetId && (
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase tracking-wide px-1.5 py-0.5 rounded text-violet-700 bg-violet-50" title="Has a receipt photo">
+              <ReceiptText className="w-3 h-3" /> Receipt
             </span>
           )}
           {entry.isTaxDeductible && (
