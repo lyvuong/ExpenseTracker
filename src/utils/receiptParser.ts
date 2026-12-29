@@ -102,23 +102,25 @@ const findTotal = (lines: string[]): { total?: number; confirmed: boolean } => {
     .map(fix);
   const parts = sumOfParts(lines);
   const agreed = (value: number) => value === parts || stated.filter(v => v === value).length >= 2;
-  const backed = stated.filter(v => v > 0 && agreed(v));
+  // Well under the subtotal is a part of the bill (a split payment) or lost digits.
+  const subtotal = lines.filter(l => /sub\s*-?\s*total/i.test(l)).flatMap(amountsIn).pop();
+  const tooSmall = (value: number) => subtotal !== undefined && value < fix(subtotal) * 0.7;
+  const backed = stated.filter(v => v > 0 && !tooSmall(v) && agreed(v));
   const best = backed.length > 0 ? Math.max(...backed) : undefined;
 
   let total = readTotal(lines);
   // Far above a figure the receipt repeats is a misread, not a tip.
   if (best !== undefined && (total === undefined || total > best * 1.35 || total < best)) total = best;
-  // Well under the subtotal means digits were lost. Blank is better than wrong.
-  const subtotal = lines.filter(l => /sub\s*-?\s*total/i.test(l)).flatMap(amountsIn).pop();
-  if (total !== undefined && subtotal !== undefined && total < fix(subtotal) * 0.7) total = undefined;
+  // Blank is better than wrong.
+  if (total !== undefined && tooSmall(total)) total = undefined;
 
   return { total, confirmed: total !== undefined && agreed(total) };
 };
 
-/** A trailing minus on a payment or total, or a line that says refund. */
+/** A trailing minus on a payment or total, or a line that says refund or return. */
 const isRefund = (text: string): boolean =>
-  /^.*\b(visa|master\s?card|amex|discover|total|mdse)\b.*\d[.,]\d{2}\s?-(?![\w])/im.test(text) ||
-  /\brefund\s+(total|amount)\b/i.test(text);
+  /^.*\b(visa|master\s?card|amex|discover|sub\s?total|total|mdse)\b.*\d[.,]\d{2}\s?-(?![\w])/im.test(text) ||
+  /\brefund\s+(total|amount)\b|\bthis return\b|\breturn tax\b/i.test(text);
 
 const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
@@ -327,13 +329,17 @@ export const parseReceipt = (text: string): ReceiptFields => {
     paying.match(/\b(?:visa|master\s?card|amex|discover|debit|credit|card)\b.*?(\d{4})[^\S\n]*$/im)
   )?.[1];
   const { total, confirmed } = findTotal(lines);
+  const refund = isRefund(text);
+  // A return also prints when the item was first sold. That isn't this receipt.
+  const purchase = refund ? text.split('\n').filter(l => !/^\W*sale\s*:/i.test(l)).join('\n') : text;
   return {
     vendor: findChain(text) || findVendor(lines),
-    date: findDate(text),
-    time: findTime(text),
+    date: findDate(purchase) || findDate(text),
+    // Without its own time, a return is better left blank than given the sale's.
+    time: findTime(purchase),
     total,
     totalConfirmed: confirmed,
-    refund: isRefund(text),
+    refund,
     currency: findCurrency(text),
     cardLast4
   };

@@ -130,27 +130,29 @@ const NOT_PAID_LINE = /sub|tax|change|savings|discount|cash\s*back/i;
  * lines that give whichever of the two is missing.
  */
 const readMissingLines = async (
-  image: HTMLCanvasElement, worker: Worker, needTotal: boolean, needDate: boolean
+  image: HTMLCanvasElement, worker: Worker, text: string, needTotal: boolean, needDate: boolean
 ): Promise<string[]> => {
   const paper = paperBounds(image);
   const height = paper.width * 0.3;
   const all: number[] = [];
   for (let y = paper.top; y < image.height && all.length < 24; y += height / 2) all.push(y);
-  // Totals are never near the top, so start a third of the way down.
+  // Totals are rarely near the top, so start a third of the way down, then work
+  // back up: on a receipt with a long footer the total sits higher.
   const lower = all.filter(y => y >= image.height * 0.35);
-  const upper = all.filter(y => y < image.height * 0.35);
+  const upper = all.filter(y => y < image.height * 0.35).reverse();
 
   const found: string[] = [];
   for (const y of [...lower, ...upper]) {
     if (!needTotal && !needDate) break;
-    if (!needDate && y < image.height * 0.35) break;
+    if (!needDate && y < image.height * 0.15) break;
     const { data } = await worker.recognize(platform.toOcrInput(closeUp(image, paper, y, Math.min(height, image.height - y))));
     const lines = data.text.split('\n');
     if (needTotal) {
       const paid = lines.filter(l =>
         PAID_LINE.test(l) && !NOT_PAID_LINE.test(l) && parseReceipt(l).total !== undefined);
       found.push(...paid);
-      needTotal = paid.length === 0;
+      // Not just any payment line: with a split payment, each one is only a part.
+      needTotal = parseReceipt([text, ...found].join('\n')).total === undefined;
     }
     if (needDate) {
       const dated = lines.find(l => parseReceipt(l).date !== undefined);
@@ -212,7 +214,7 @@ export const readReceiptText = async (file: Blob): Promise<string> => {
   }
   const receipt = parseReceipt(text);
   if (receipt.total === undefined || !receipt.date) {
-    const lines = await readMissingLines(upright, worker, receipt.total === undefined, !receipt.date);
+    const lines = await readMissingLines(upright, worker, text, receipt.total === undefined, !receipt.date);
     if (lines.length > 0) text = [text, ...lines].join('\n');
   }
   // Added at the end, where the location rules also look.
