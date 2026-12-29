@@ -18,6 +18,7 @@ import { isRestaurantReceipt, matchKnownVendor, parseReceipt, usualEntry, yearFr
 import { purchaseLocation, tripOnDate } from '../../utils/receiptLocation';
 import { findAddress, findPhone, vendorByAddress, vendorByPhone, savedAddress } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
+import { ReceiptPhotoLink } from './ReceiptPhotoLink';
 import { memberForPayment, paymentForCard } from '../../utils/cardMemory';
 import type {
   AssociableHome,
@@ -50,6 +51,8 @@ interface ExpenseFormModalProps {
   receiptDraft?: ReceiptDraft | null;
   /** Shown when the receipt looks like one already entered. */
   duplicateWarning?: string;
+  /** The receipt's photo, for a draft under review or an entry saved from one. */
+  receiptPhotoUrl?: string;
   /** Vendors already used in this household, offered as autocomplete. */
   vendors: string[];
   /** Ledger entries, newest first, so a scanned receipt can reuse past choices. */
@@ -114,6 +117,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   initialEntry,
   receiptDraft,
   duplicateWarning,
+  receiptPhotoUrl,
   vendors,
   entries,
   members,
@@ -621,6 +625,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
             <div className="rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 space-y-1">
               <p className="font-semibold text-indigo-900">{receiptNote}</p>
               {duplicateWarning && <p className="font-semibold text-amber-700">{duplicateWarning}</p>}
+              <ReceiptPhotoLink url={receiptPhotoUrl} />
               {receiptDraft.text && (
                 <details>
                   <summary className="cursor-pointer text-indigo-700">What was read from the photo</summary>
@@ -629,6 +634,8 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
               )}
             </div>
           )}
+
+          {!receiptDraft && <ReceiptPhotoLink url={receiptPhotoUrl} />}
 
           {/* Row 1: Amount & Debit/Credit Toggle + Linked Entity */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-start">

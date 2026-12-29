@@ -6,7 +6,7 @@
 
 Snap a receipt, let Immich store it, and find a filled-in draft expense in ExpenseTracker to check and save.
 
-**Not in scope:** saving expenses without review, showing the photo inside ExpenseTracker, changing anything in Immich from the container.
+**Not in scope:** saving expenses without review, showing the photo inside ExpenseTracker (it links to Immich instead), changing anything in Immich from the container.
 
 ## Overview
 
@@ -40,24 +40,21 @@ Workflow:
 
 You can also add photos to the album by hand, and the container treats them the same.
 
-**More than one person.** Each person who snaps receipts has, in their own Immich account:
-
-- an album named `Receipts`
-- the workflow above
-- an API key with only: `album.read`, `asset.read`, `asset.download`
+**More than one person.** One person owns an album named `Receipts` and shares it with the others as editors, so everyone can add photos and open them all. Only the owner needs an API key, with only: `album.read`, `asset.read`, `asset.download`. Each draft goes to whoever uploaded the photo, through the `uploaders` names below. Each person may also set up the workflow; whether it can add to an album someone else owns is not verified, and adding by hand always works.
 
 The keys go in one file, readable only by the container, with the household member each belongs to:
 
 ```json
 // /mnt/user/appdata/receipt-reader/accounts.json
 [
-  { "member": "<name as in ExpenseTracker>", "apiKey": "...", "album": "Receipts" }
+  { "member": "<owner's name in ExpenseTracker>", "apiKey": "...", "album": "Receipts",
+    "uploaders": { "<their Immich email or name>": "<their name in ExpenseTracker>" } }
 ]
 ```
 
-Such a key can read that person's whole library, not only the album, so each person should agree to it. The container only ever asks for the album.
+Such a key can read its owner's whole library, not only the album. The container only ever asks for the album.
 
-*Alternative:* one dedicated Immich account and a single shared album that everyone adds to. It holds one key that sees only shared photos, but it depends on each person's workflow being able to add to a shared album, which is not verified.
+*Alternative:* separate albums, one entry and one key per person. Links then open only for the photo's owner.
 
 ## 2. The container
 
@@ -151,6 +148,7 @@ The service account bypasses Firestore rules, so this key is powerful. It stays 
 - The draft's `member` fills the expense's member. A card already assigned to someone still wins, as it does today.
 - Opening a draft opens the normal add form and runs the existing `applyReceipt(text)`. Vendor matching, category, card memory and trip detection work as they do for **Scan receipt**.
 - **Duplicates:** warn "possible duplicate" when an existing expense or another draft has the same total and date and a similar vendor. Never drop it automatically.
+- **View receipt:** the owner or anyone in the household pastes the shared album's address in Settings (`households/{code}/settings/receipts`). Drafts and saved expenses then link to `<album address>/photos/<immichAssetId>`, opened in Immich. With no address, no link shows.
 - Save: the normal save path, plus `immichAssetId` on the entry, then mark the draft `saved`. Dismiss marks it `dismissed`.
 
 **Firestore rules:** members need read and update on `receiptDrafts`. The rules copy in the Statements README does not cover this path (or `transactions`), so check the live rules in the Firebase console. A matching rule:
@@ -186,4 +184,4 @@ Step 1 is first because the rest depends on it.
 
 ## Open questions
 
-- Should drafts link back to the photo in Immich? It needs an Immich address your phone can open.
+- Can a member's workflow add to an album someone else owns?

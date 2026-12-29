@@ -3,6 +3,8 @@ import { ReceiptText, Trash2 } from 'lucide-react';
 import type { ReceiptDraft } from '../../types';
 import { parseReceipt } from '../../utils/receiptParser';
 import { formatMoney } from '../../utils/transactions';
+import { receiptPhotoUrl } from '../../utils/receiptPhoto';
+import { ReceiptPhotoLink } from './ReceiptPhotoLink';
 
 interface ReceiptReviewProps {
   drafts: ReceiptDraft[];
@@ -10,10 +12,11 @@ interface ReceiptReviewProps {
   warnings: Map<string, string>;
   onReview: (draft: ReceiptDraft) => void;
   onDismiss: (draft: ReceiptDraft) => void;
+  albumUrl: string;
 }
 
 /** Receipts sent in from home that nobody has saved or dismissed yet. */
-export const ReceiptReview: React.FC<ReceiptReviewProps> = ({ drafts, warnings, onReview, onDismiss }) => {
+export const ReceiptReview: React.FC<ReceiptReviewProps> = ({ drafts, warnings, onReview, onDismiss, albumUrl }) => {
   if (drafts.length === 0) return null;
 
   return (
@@ -35,6 +38,7 @@ export const ReceiptReview: React.FC<ReceiptReviewProps> = ({ drafts, warnings, 
                   {receipt.total ? ` · ${formatMoney(receipt.total)}` : ''}
                 </p>
                 <p className="text-slate-500">{draft.member} · photo {taken}{draft.photo?.city ? ` in ${draft.photo.city}` : ''}</p>
+                <ReceiptPhotoLink url={receiptPhotoUrl(albumUrl, draft.id)} />
                 {warnings.has(draft.id) && <p className="text-amber-700">{warnings.get(draft.id)}</p>}
               </div>
               <button type="button" onClick={() => onReview(draft)} className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700">

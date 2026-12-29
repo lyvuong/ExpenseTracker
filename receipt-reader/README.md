@@ -1,6 +1,6 @@
 # receipt-reader
 
-Reads new photos in each person's Immich "Receipts" album and sends them to
+Reads new photos in an Immich "Receipts" album and sends them to
 ExpenseTracker to be reviewed. Design: `../docs/RECEIPT_READER_DESIGN.md`.
 
 ## Set up on Unraid
@@ -12,24 +12,36 @@ ExpenseTracker to be reviewed. Design: `../docs/RECEIPT_READER_DESIGN.md`.
    nano /mnt/user/appdata/receipt-reader/accounts.json
    ```
 
-2. Put one entry per person in `accounts.json`. `member` is their name as
-   ExpenseTracker shows it. The API key needs `album.read`, `asset.read` and
+2. In Immich, create a `Receipts` album and share it with each household member
+   as an editor, so they can add photos and see everyone's.
+
+3. Put one entry in `accounts.json`, for the album's owner. `member` is their
+   name as ExpenseTracker shows it. `uploaders` maps everyone else's Immich email
+   (or Immich name) to their ExpenseTracker name; anyone not listed appears under
+   their Immich name. The API key needs `album.read`, `asset.read` and
    `asset.download`.
 
    ```json
    [
-     { "member": "Their Name", "apiKey": "their-immich-api-key", "album": "Receipts" }
+     {
+       "member": "Owner's Name",
+       "apiKey": "owner's-immich-api-key",
+       "album": "Receipts",
+       "uploaders": { "them@example.com": "Their Name" }
+     }
    ]
    ```
 
-3. Let only the container read it:
+   Separate albums still work: one entry per person, each with their own key.
+
+4. Let only the container read it:
 
    ```bash
    chown -R 99:100 /mnt/user/appdata/receipt-reader
    chmod 600 /mnt/user/appdata/receipt-reader/accounts.json
    ```
 
-4. In Compose Manager Plus, add a stack with `compose.yaml` from this folder.
+5. In Compose Manager Plus, add a stack with `compose.yaml` from this folder.
    Set `IMMICH_URL` to your server's address, and add `RECEIPT_SECRET=...`
    (the same value as in Cloudflare) to the stack's `.env` file.
    Add `HOME_LOCATION=latitude,longitude` there too (in Google Maps,
@@ -37,7 +49,7 @@ ExpenseTracker to be reviewed. Design: `../docs/RECEIPT_READER_DESIGN.md`.
    `HOME_RADIUS_MILES` (50) of it counts as a local purchase. The coordinates
    are only used on the server. Without them, only the city and local time
    are sent.
-5. Start the stack and open its logs. `Sent: <id> from <name>` means a draft
+6. Start the stack and open its logs. `Sent: <id> from <name>` means a draft
    reached the app. The first photo takes longer while the language data
    downloads.
 

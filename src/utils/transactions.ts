@@ -137,6 +137,7 @@ export const parseTransaction = (
     accountName,
     merchantAddress: expenseRecord?.merchantAddress,
     merchantPhone: expenseRecord?.merchantPhone,
+    immichAssetId: expenseRecord?.immichAssetId,
     foreignAmount,
     foreignCurrency,
     exchangeRate,

@@ -101,6 +101,8 @@ import {
   subscribeFirestoreOffices,
   subscribeFirestorePaymentTypes,
   subscribeFirestoreReceiptDrafts,
+  subscribeFirestoreReceiptAlbum,
+  saveFirestoreReceiptAlbum,
   subscribeFirestoreTaxonomyOverride,
   subscribeFirestoreTransactions,
   subscribeFirestoreTrips,
@@ -109,6 +111,7 @@ import {
 } from './services/firebase';
 import { learnCard } from './utils/cardMemory';
 import { duplicateWarnings } from './utils/receiptDrafts';
+import { receiptPhotoUrl } from './utils/receiptPhoto';
 
 export const App: React.FC = () => {
   const [transactions, setTransactions] = useState<Transaction[]>(() => loadLocalTransactions());
@@ -128,6 +131,7 @@ export const App: React.FC = () => {
   const [homes, setHomes] = useState<AssociableHome[]>([]);
   const [receiptDrafts, setReceiptDrafts] = useState<ReceiptDraft[]>([]);
   const [reviewingDraft, setReviewingDraft] = useState<ReceiptDraft | null>(null);
+  const [receiptAlbumUrl, setReceiptAlbumUrl] = useState('');
 
   const [activeTab, setActiveTab] = useState<ActiveTab>('dashboard');
   const [isOnline, setIsOnline] = useState<boolean>(navigator.onLine);
@@ -326,6 +330,15 @@ export const App: React.FC = () => {
       return;
     }
     return subscribeFirestoreReceiptDrafts(familyCode, setReceiptDrafts);
+  }, [isFirebaseActive, user, familyCode]);
+
+  // Where "View receipt" links point
+  useEffect(() => {
+    if (!isFirebaseActive || !user || !familyCode) {
+      setReceiptAlbumUrl('');
+      return;
+    }
+    return subscribeFirestoreReceiptAlbum(familyCode, setReceiptAlbumUrl);
   }, [isFirebaseActive, user, familyCode]);
 
   // Sibling app entities (vehicles / homes)
@@ -578,7 +591,7 @@ export const App: React.FC = () => {
       // An empty string, not undefined, so clearing one is saved too.
       merchantAddress: draft.merchantAddress?.trim(),
       merchantPhone: draft.merchantPhone?.trim(),
-      immichAssetId: reviewingDraft?.id
+      immichAssetId: reviewingDraft?.id ?? editingEntry?.immichAssetId
     };
 
     setTransactions(prev => prev.some(t => t.id === id)
@@ -755,6 +768,7 @@ export const App: React.FC = () => {
             warnings={receiptWarnings}
             onReview={openReceipt}
             onDismiss={handleDismissReceipt}
+            albumUrl={receiptAlbumUrl}
           />
         )}
 
@@ -804,6 +818,10 @@ export const App: React.FC = () => {
             onRestoreSampleData={handleRestoreSampleData}
             onManagePaymentTypes={() => setIsPaymentModalOpen(true)}
             onManageTaxonomy={() => setIsTaxonomyModalOpen(true)}
+            receiptAlbumUrl={receiptAlbumUrl}
+            onSaveReceiptAlbum={isFirebaseActive && user && familyCode
+              ? url => saveFirestoreReceiptAlbum(familyCode, url)
+              : undefined}
           />
         )}
 
@@ -823,6 +841,7 @@ export const App: React.FC = () => {
         onDelete={handleDeleteExpense}
         initialEntry={editingEntry}
         receiptDraft={reviewingDraft}
+        receiptPhotoUrl={receiptPhotoUrl(receiptAlbumUrl, reviewingDraft?.id ?? editingEntry?.immichAssetId)}
         duplicateWarning={reviewingDraft ? receiptWarnings.get(reviewingDraft.id) : undefined}
         vendors={vendors}
         entries={entries}

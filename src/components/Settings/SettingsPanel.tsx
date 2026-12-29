@@ -14,6 +14,7 @@ import {
   ChevronRight,
   Layers
 } from 'lucide-react';
+import { ReceiptAlbumSetting } from './ReceiptAlbumSetting';
 import type { LedgerEntry, Transaction, UserAuditInfo, UserProfile } from '../../types';
 
 interface SettingsPanelProps {
@@ -33,6 +34,9 @@ interface SettingsPanelProps {
   onRestoreSampleData: () => void;
   onManagePaymentTypes?: () => void;
   onManageTaxonomy?: () => void;
+  receiptAlbumUrl: string;
+  /** Absent without a shared household, where no receipts arrive. */
+  onSaveReceiptAlbum?: (albumUrl: string) => Promise<void>;
 }
 
 export const SettingsPanel: React.FC<SettingsPanelProps> = ({
@@ -51,7 +55,9 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
   onClearDemoData,
   onRestoreSampleData,
   onManagePaymentTypes,
-  onManageTaxonomy
+  onManageTaxonomy,
+  receiptAlbumUrl,
+  onSaveReceiptAlbum
 }) => {
   const [codeInput, setCodeInput] = useState(familyCode);
   const [status, setStatus] = useState<{ ok: boolean; message: string } | null>(null);
@@ -182,6 +188,11 @@ export const SettingsPanel: React.FC<SettingsPanelProps> = ({
           </div>
         )}
       </div>
+
+      {onSaveReceiptAlbum && (
+        // Keyed so the field picks up an address saved elsewhere.
+        <ReceiptAlbumSetting key={receiptAlbumUrl} albumUrl={receiptAlbumUrl} onSave={onSaveReceiptAlbum} />
+      )}
 
       {/* Domains, Entities & Taxonomy */}
       <div className="card p-5">

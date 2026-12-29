@@ -1,4 +1,4 @@
-// Watches each person's "Receipts" album in Immich, reads new photos with the
+// Watches the "Receipts" albums in Immich, shared ones included, reads new photos with the
 // app's own scanner and sends the drafts to ExpenseTracker. Opens no ports and
 // changes nothing in Immich. A photo's coordinates are used here and never sent. See docs/RECEIPT_READER_DESIGN.md.
 //
@@ -84,7 +84,7 @@ const call = async (url, options = {}) => {
 const readAccounts = async () => {
   const list = JSON.parse(await readFile(path.join(dataDir, 'accounts.json'), 'utf8'));
   if (!Array.isArray(list) || list.some(a => !a?.member || !a?.apiKey)) {
-    throw new Error('accounts.json must be a list of { "member", "apiKey", "album" }.');
+    throw new Error('accounts.json must be a list of { "member", "apiKey", "album", "uploaders" }.');
   }
   return list;
 };
@@ -105,13 +105,16 @@ const saveState = async state => {
   await rename(`${statePath}.tmp`, statePath);
 };
 
-/** Every photo in the account's album, or undefined if there's no such album. */
+/** Every photo in the account's album and who owns it, or undefined if there's no such album. */
 const albumPhotos = async ({ apiKey, album = 'Receipts' }) => {
   const headers = { 'x-api-key': apiKey, Accept: 'application/json' };
   const query = new URLSearchParams({ name: album, isOwned: 'true' });
   const albums = await (await call(`${immich}/albums?${query}`, { headers })).json();
-  const ids = albums.filter(a => a.albumName === album).map(a => a.id);
-  if (ids.length === 0) return undefined;
+  const named = albums.filter(a => a.albumName === album);
+  if (named.length === 0) return undefined;
+  const ids = named.map(a => a.id);
+  // Immich lists an album's owner first.
+  const ownerId = named[0].albumUsers?.[0]?.user?.id;
 
   const photos = [];
   let cursor;
@@ -124,7 +127,18 @@ const albumPhotos = async ({ apiKey, album = 'Receipts' }) => {
     photos.push(...assets.items.filter(a => a.type === 'IMAGE' && !a.isTrashed));
     cursor = assets.nextCursor;
   } while (cursor);
-  return photos;
+  return { ownerId, photos };
+};
+
+/**
+ * Whose receipt it is. A shared album also holds other people's photos: those go
+ * to the name "uploaders" gives their Immich email or name, or else to their Immich name.
+ */
+const memberFor = ({ member, uploaders = {} }, ownerId, { ownerId: uploaderId, owner }) => {
+  if (!ownerId || !uploaderId || uploaderId === ownerId) return member;
+  const keys = [owner?.email, owner?.name].filter(Boolean).map(key => key.toLowerCase());
+  const listed = Object.entries(uploaders).find(([key]) => keys.includes(key.trim().toLowerCase()));
+  return listed?.[1] || owner?.name?.trim() || member;
 };
 
 // The first run downloads the language data. Checked before any photo is read,
@@ -136,7 +150,7 @@ const checkEngine = async () => {
   engineReady = true;
 };
 
-const handle = async (account, asset, state) => {
+const handle = async (account, ownerId, asset, state) => {
   const headers = { 'x-api-key': account.apiKey };
   const details = await (await call(`${immich}/assets/${asset.id}`, { headers })).json();
   const download = await call(`${immich}/assets/${asset.id}/original`, { headers });
@@ -156,12 +170,13 @@ const handle = async (account, asset, state) => {
     error = 'The photo could not be read.';
   }
 
+  const member = memberFor(account, ownerId, details);
   const { created } = await (await call(`${tracker}/api/receipts`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${secret}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
       assetId: asset.id,
-      member: account.member,
+      member,
       takenAt: asset.fileCreatedAt,
       text,
       fields: parseReceipt(text),
@@ -174,21 +189,21 @@ const handle = async (account, asset, state) => {
   state.done[asset.id] = true;
   delete state.failures[asset.id];
   await saveState(state);
-  log(`${created ? 'Sent' : 'Already there'}: ${asset.id} from ${account.member}`);
+  log(`${created ? 'Sent' : 'Already there'}: ${asset.id} from ${member}`);
 };
 
 const cycle = async () => {
   const state = await loadState();
   for (const account of await readAccounts()) {
     try {
-      const photos = await albumPhotos(account);
-      if (!photos) {
+      const found = await albumPhotos(account);
+      if (!found) {
         log(`${account.member}: no album named "${account.album || 'Receipts'}" yet.`);
         continue;
       }
-      for (const asset of photos.filter(a => !state.done[a.id])) {
+      for (const asset of found.photos.filter(a => !state.done[a.id])) {
         try {
-          await handle(account, asset, state);
+          await handle(account, found.ownerId, asset, state);
         } catch (err) {
           log(`${account.member}: ${asset.id} will be tried again:`, err.message);
         }

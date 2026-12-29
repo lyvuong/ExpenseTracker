@@ -724,6 +724,27 @@ export const subscribeFirestoreAccounts = (
 
 // ==========================================
 // Receipt drafts from the home reader (households only)
+// households/{code}/settings/receipts — where the receipt photos can be opened.
+export const subscribeFirestoreReceiptAlbum = (
+  familyCode: string,
+  callback: (albumUrl: string) => void
+) => {
+  callback('');
+  const target = getStorageTarget('', familyCode);
+  if (!db || target.root !== 'households') return () => {};
+  return onSnapshot(doc(db, target.root, target.id, 'settings', 'receipts'), (snap) => {
+    callback(String(snap.data()?.albumUrl || ''));
+  }, (err) => {
+    console.warn('[Firestore] Receipt album sync error:', err);
+  });
+};
+
+export const saveFirestoreReceiptAlbum = async (familyCode: string, albumUrl: string): Promise<void> => {
+  const target = getStorageTarget('', familyCode);
+  if (!db || target.root !== 'households') return;
+  await setDoc(doc(db, target.root, target.id, 'settings', 'receipts'), { albumUrl }, { merge: true });
+};
+
 // households/{code}/receiptDrafts/{id} — created by the Worker, reviewed here.
 // ==========================================
 

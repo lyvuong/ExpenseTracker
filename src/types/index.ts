@@ -208,6 +208,7 @@ export interface LedgerEntry extends Transaction {
   exchangeRate?: number;
   merchantAddress?: string;   // as printed on the receipt
   merchantPhone?: string;
+  immichAssetId?: string;
 }
 
 // Minimal, read-only views of CarTracker's Vehicle and HomeTracker's Home
