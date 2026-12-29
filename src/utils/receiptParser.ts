@@ -357,3 +357,17 @@ export const usualEntry = <T extends { target?: string; label: string }>(entries
 const RESTAURANT = /\btable\s*#?\s*\d|\bgratuity\b|\bserver\b\s*[:#]|\bguests?\b\s*[:#]?\s*\d|\bdine[\s-]?in\b|\btake[\s-]?out\b|^\s*tip\b\s*[:$_]/im;
 
 export const isRestaurantReceipt = (text: string): boolean => RESTAURANT.test(text);
+
+/**
+ * A misread year, put right from the photo: "12/11/2024" photographed on
+ * 2026-12-27 is this year's. Only when that lands in the two months before.
+ */
+export const yearFromPhoto = (date?: string, taken?: string): string | undefined => {
+  if (!date || !taken) return date;
+  const daysBefore = (value: string) => (Date.parse(taken) - Date.parse(value)) / 86_400_000;
+  if (!(daysBefore(date) > 300)) return date;
+  const year = Number(taken.slice(0, 4));
+  return [year, year - 1]
+    .map(y => `${y}${date.slice(4)}`)
+    .find(candidate => daysBefore(candidate) >= 0 && daysBefore(candidate) <= 60) || date;
+};

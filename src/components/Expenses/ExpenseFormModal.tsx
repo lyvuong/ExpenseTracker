@@ -14,7 +14,7 @@ import {
   getSubcategoryTaxGuidance,
   resolveTaxGuidance
 } from '../../utils/taxGuidance';
-import { isRestaurantReceipt, matchKnownVendor, parseReceipt, usualEntry } from '../../utils/receiptParser';
+import { isRestaurantReceipt, matchKnownVendor, parseReceipt, usualEntry, yearFromPhoto } from '../../utils/receiptParser';
 import { purchaseLocation, tripOnDate } from '../../utils/receiptLocation';
 import { findAddress, findPhone, vendorByAddress, vendorByPhone, savedAddress } from '../../utils/receiptContact';
 import { ReceiptScanner } from './ReceiptScanner';
@@ -321,23 +321,34 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
     return found || getCategoryMeta(draft.category, draft.target, taxonomyOverrideDoc);
   }, [currentCategories, draft.target, draft.category, taxonomyOverrideDoc]);
 
+  // These two effects can run while `draft` is still the previous form's, in the
+  // same pass that fills a new one. So each checks the draft it is about to change.
+  const categoriesOf = (d: ExpenseDraft) => getContextCategories({
+    target: d.target,
+    transactionType: d.transactionType,
+    targetEntityId: d.targetEntityId,
+    selectedOffice: d.target === 'Business' ? offices.find(o => o.id === d.targetEntityId) || null : null,
+    hasFamilyMemberSelected: d.target === 'Family' && Boolean(d.targetEntityId),
+    overrideDoc: taxonomyOverrideDoc
+  });
+  const findCategory = (list: ReturnType<typeof categoriesOf>, category = '') => list.find(c =>
+    c.id.toLowerCase() === category.toLowerCase() || c.name.toLowerCase() === category.toLowerCase()
+  );
+
   useEffect(() => {
-    if (!isOpen || currentCategories.length === 0) return;
-    const hasMatch = currentCategories.some(c =>
-      c.id.toLowerCase() === (draft.category || '').toLowerCase() ||
-      c.name.toLowerCase() === (draft.category || '').toLowerCase()
-    );
-    if (!hasMatch) {
-      setDraft(d => ({ ...d, category: currentCategories[0].id, subcategory: '' }));
-    }
+    if (!isOpen) return;
+    setDraft(d => {
+      const list = categoriesOf(d);
+      return list.length === 0 || findCategory(list, d.category) ? d : { ...d, category: list[0].id, subcategory: '' };
+    });
   }, [currentCategories, isOpen]);
 
   useEffect(() => {
-    if (!isOpen || !draft.subcategory) return;
-    const availableSubs = activeMeta?.subcategories || [];
-    if (availableSubs.length > 0 && !availableSubs.includes(draft.subcategory)) {
-      setDraft(d => ({ ...d, subcategory: '' }));
-    }
+    if (!isOpen) return;
+    setDraft(d => {
+      const subs = findCategory(categoriesOf(d), d.category)?.subcategories || [];
+      return d.subcategory && subs.length > 0 && !subs.includes(d.subcategory) ? { ...d, subcategory: '' } : d;
+    });
   }, [activeMeta, isOpen]);
 
   // Auto-convert a foreign-currency amount to USD (debounced) whenever the
@@ -408,6 +419,7 @@ export const ExpenseFormModal: React.FC<ExpenseFormModalProps> = ({
   // alone; category and payment come from the last entry for the same vendor.
   const applyReceipt = (text: string, current: ExpenseDraft = draft, photo?: PhotoInfo): string => {
     const receipt = parseReceipt(text);
+    if (receiptDraft) receipt.date = yearFromPhoto(receipt.date, current.date);
     const address = findAddress(text);
     const phone = findPhone(text);
     // A known phone number beats the name, which OCR often garbles.
